@@ -22,6 +22,11 @@ using Piece_To_Table = Stats<int16_t, HISTORY_ORDERING_VAL, NUM_PIECE_TYPES, 64>
 using Capture_History = Stats<int16_t, CAPTURE_HIST_ORDERING_VAL, NUM_COLORS, NUM_PIECE_TYPES, 64, NUM_PIECE_TYPES>;
 using Continuation_History = MultiArray<Piece_To_Table, NUM_COLORS, NUM_PIECE_TYPES, 64>;
 
+enum Node_Type {
+    NonPV,
+    PV
+};
+
 struct Search_Stack {
     BB64 threats[NUM_COLORS]{};
     BB_State_Info state_info;
@@ -78,6 +83,7 @@ private:
     Score search_iterate(Board& board);
     Score search_widen(Board& board, Move_Generator& root_mg, Search_Stack* stack, Depth depth, Score prev_score);
     Score search_root(Board& board, Move_Generator& root_mg, Search_Stack* stack, Score alpha, Score beta, Depth depth);
+    template <Node_Type node_type>
     Score search(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth);
     Score q_search(Board& board, Search_Stack* stack, Score alpha, Score beta);
     
