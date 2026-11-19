@@ -339,7 +339,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
         return 0;
     
     bool flag_in_check = in_check(board, board.stm(), stack);
-    if (flag_in_check) depth++;
+    // if (flag_in_check) depth++;
 
     if (board.is_draw()) {
         return 0;
@@ -508,17 +508,21 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
         }
     }
 
-    Score static_eval = eval(board);
     if (stack->ply >= MAX_PLY)
-        return static_eval;
+        return eval(board);
 
     eEntry_Type tt_flag = TT_UPPERBOUND;
-
-    if (static_eval >= beta)
-        return static_eval;
-    if (static_eval > alpha) {
-        alpha = static_eval;
-        tt_flag = TT_EXACT;
+    bool flag_in_check = in_check(board, board.stm(), stack);
+    Score best_val = -INF_SCORE;
+    if (!flag_in_check) {
+        Score static_eval = eval(board);
+        if (static_eval >= beta)
+            return static_eval;
+        if (static_eval > alpha) {
+            alpha = static_eval;
+            tt_flag = TT_EXACT;
+        }
+        best_val = static_eval;
     }
     
     Move_Generator mg(board);
@@ -526,7 +530,6 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
 
     int legal_moves = 0;
     U8 best_move_id = 255;
-    Score best_val = static_eval;
     for (size_t i = 0; i < mg.movecount; i++) {
         Move& m = mg.next_move(i);
         if (!do_move(board, stack, m)) {
@@ -534,17 +537,17 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
             continue;
         }
         legal_moves++;
-        if (!(m.is_capture() || m.is_promo()) || (m.score < KILLER_ORDERING_VAL-1)) {
+        if ((best_val > -MIN_WINNING_SCORE) && (!(m.is_capture() || m.is_promo()) || (m.score < KILLER_ORDERING_VAL-1))) {
             undo_move(board, stack, m);
             continue;
         }
         update_stack(board, stack+1);
+        // if (best_val > -INF_SCORE && !m.is_capture())   {std::cerr << "NON CAP\n"; board.print();}
         Score val = -q_search(board, stack+1, -beta, -alpha);
         undo_move(board, stack, m);
         
         if (search_cancelled)
             break;
-        
         if (val > best_val) {
             best_val = val;
             if (val > alpha) {
@@ -560,7 +563,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     }
 
     if (legal_moves == 0) {
-        if (in_check(board, board.stm(), stack))
+        if (flag_in_check)
             return -MAX_SCORE + stack->ply;
 		else
             return 0;
