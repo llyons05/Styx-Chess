@@ -199,36 +199,34 @@ BB64 Move_Generator::pawn_attacks(BB64 pawns) {
 BB64 Move_Generator::knight_attacks(BB64 knights) {
     BB64 result = 0;
     while (!knights.empty())
-        result |= knight_moves[knights.pop()];
+        result |= knight_attacks(knights.pop());
     return result;
 }
 
 BB64 Move_Generator::bishop_attacks(BB64 bishops, BB64 occupied) {
     BB64 result = 0;
     while (!bishops.empty())
-        result |= bishop_magics[bishops.pop()].moves(occupied);
+        result |= bishop_attacks(bishops.pop(), occupied);
     return result;
 }
 
 BB64 Move_Generator::rook_attacks(BB64 rooks, BB64 occupied) {
     BB64 result = 0;
     while (!rooks.empty())
-        result |= rook_magics[rooks.pop()].moves(occupied);
+        result |= rook_attacks(rooks.pop(), occupied);
     return result;
 }
 
 BB64 Move_Generator::queen_attacks(BB64 queens, BB64 occupied) {
     BB64 result = 0;
     while (!queens.empty()) {
-        eSquare s = queens.pop();
-        result |= bishop_magics[s].moves(occupied) | rook_magics[s].moves(occupied);
+        result |= queen_attacks(queens.pop(), occupied);
     }
     return result;
 }
  
 BB64 Move_Generator::king_attacks(BB64 king) {
-    BB64 result = king_moves[king.lsb()];
-    return result;
+    return king_attacks(king.lsb());
 }
 
 template <ePieceType pt>
