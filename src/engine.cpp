@@ -548,11 +548,12 @@ Score Engine::eval(const Board& board, Search_Stack* stack) {
                      + ((board.bbs[WHITE] & big_center).bitcount() - (board.bbs[BLACK] & big_center).bitcount()) * 5;
 
     pawn_eval(board, stack);
+    piece_eval(board, stack);
     king_eval(board, stack);
-    attack_score(board, stack);
 
     e.final_score += ((e.midgame_score * midgame_weight) + (e.endgame_score * endgame_weight)) / 24;
     e.final_score += hanging_pieces_eval(board, stack);
+    e.final_score += (e.threat_score[WHITE] - e.threat_score[BLACK]) / 100;
 
     if (!board.bbs.has_mating_material(WHITE))
         e.final_score = std::min(0, e.final_score);
@@ -615,6 +616,15 @@ void Engine::attack_score(const Board& board, Search_Stack* stack) {
     stack->eval_data.final_score += threat_score/100;
 }
 
+
+void Engine::threat_score(const Board& board, Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks) {
+    BB64 threatening = attacks & board.bbs[!c];
+    while (threatening) {
+        ePieceType threat_pt = board.bbs.piece_at(threatening.pop()).pt;
+        stack->eval_data.threat_score[c] += 1000 + (mat_val(threat_pt) - mat_val(pt));
+    }
+}
+
 void Engine::pawn_eval(const Board& board, Search_Stack* stack) {
     BB64 white_pawns = board.bbs[WHITE, PAWN];
     BB64 black_pawns = board.bbs[BLACK, PAWN];
@@ -627,6 +637,15 @@ void Engine::pawn_eval(const Board& board, Search_Stack* stack) {
 
     BB64 white_attacks = Move_Generator::pawn_attacks<WHITE>(white_pawns);
     BB64 black_attacks = Move_Generator::pawn_attacks<BLACK>(black_pawns);
+
+    stack->eval_data.pawn_control[WHITE] = white_attacks;
+    stack->eval_data.pawn_control[BLACK] = black_attacks;
+
+    stack->eval_data.midgame_score += (white_attacks.bitcount() - black_attacks.bitcount()) * 4;
+    stack->eval_data.endgame_score += (white_attacks.bitcount() - black_attacks.bitcount()) * 4;
+
+    threat_score(board, stack, PAWN, WHITE, white_attacks);
+    threat_score(board, stack, PAWN, BLACK, black_attacks);
 
     while (white_pawns) {
         eSquare s = white_pawns.pop();
@@ -648,6 +667,27 @@ void Engine::pawn_eval(const Board& board, Search_Stack* stack) {
         else if (row < 4)
             stack->eval_data.endgame_score -= (4 - row) * 5;
     }
+}
+
+void Engine::piece_eval(const Board& board, Search_Stack* stack) {
+    constexpr Score midgame_control_value[NUM_PIECE_TYPES] = {0, 8, 6, 6, 2, 0};
+    constexpr Score endgame_control_value[NUM_PIECE_TYPES] = {0, 6, 6, 6, 4, 0};
+    Score mid_control_score[NUM_COLORS]{};
+    Score end_control_score[NUM_COLORS]{};
+    for (eColor c = WHITE; c <= BLACK; c++) {
+        for (ePieceType pt = KNIGHT; pt <= QUEEN; pt++) {
+            BB64 pieces = board.bbs[c, pt];
+            while (pieces) {
+                BB64 attacks = Move_Generator::piece_attacks(pieces.pop(), pt, board.bbs.all());
+                Score control = (attacks & ~stack->eval_data.pawn_control[!c] & ~board.bbs[c]).bitcount();
+                mid_control_score[c] += control * midgame_control_value[pt];
+                end_control_score[c] += control * endgame_control_value[pt];
+                threat_score(board, stack, pt, c, attacks);
+            }
+        }
+    }
+    stack->eval_data.midgame_score += mid_control_score[WHITE] - mid_control_score[BLACK];
+    stack->eval_data.endgame_score += end_control_score[WHITE] - end_control_score[BLACK];
 }
 
 void Engine::king_eval(const Board& board, Search_Stack* stack) {

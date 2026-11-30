@@ -67,7 +67,7 @@ enum eColor : U8 {
 
 inline eColor operator++(eColor& color, int) {
     eColor temp = color;
-    color = static_cast<eColor>((color + 1) % (NUM_COLORS + 1));
+    color = static_cast<eColor>(color + 1);
     return temp;
 }
 
@@ -104,7 +104,7 @@ enum ePieceType : U8 {
 
 constexpr ePieceType operator++(ePieceType& piece, int) {
     ePieceType temp = piece;
-    piece = static_cast<ePieceType>((piece + 1) % (NUM_PIECE_TYPES + 1));
+    piece = static_cast<ePieceType>(piece + 1);
     return temp;
 }
 
