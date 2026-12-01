@@ -30,7 +30,6 @@ struct Eval_Data {
     Score threat_score[NUM_COLORS]{};
     Score safety_score[NUM_COLORS]{};
     U8 king_attackers[NUM_COLORS]{};
-    // U8 king_defenders[NUM_COLORS]{};
     BB64 hanging_pieces[NUM_COLORS]{};
     BB64 pawn_control[NUM_COLORS]{};
     BB64 king_zone[NUM_COLORS]{};
@@ -47,7 +46,6 @@ struct Eval_Data {
             pawn_control[c] = 0;
             king_zone[c] = 0;
             king_attackers[c] = 0;
-            // king_defenders[c] = 0;
             safety_score[c] = 0;
         }
     }
