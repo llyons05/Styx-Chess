@@ -28,8 +28,11 @@ struct Eval_Data {
     Score endgame_score = 0;
     Score game_phase = 0;
     Score threat_score[NUM_COLORS]{};
+    Score safety_score[NUM_COLORS]{};
+    U8 king_attackers[NUM_COLORS]{};
     BB64 hanging_pieces[NUM_COLORS]{};
     BB64 pawn_control[NUM_COLORS]{};
+    BB64 king_zone[NUM_COLORS]{};
 
     void reset() {
         final_score = 0;
@@ -41,6 +44,9 @@ struct Eval_Data {
             hanging_pieces[c] = 0;
             threat_score[c] = 0;
             pawn_control[c] = 0;
+            king_zone[c] = 0;
+            king_attackers[c] = 0;
+            safety_score[c] = 0;
         }
     }
 };
@@ -114,9 +120,9 @@ private:
     void pawn_eval(const Board& board, Search_Stack* stack);
     void piece_eval(const Board& board, Search_Stack* stack);
     void king_eval(const Board& board, Search_Stack* stack);
-    void attack_score(const Board& board, Search_Stack* stack);
     Score king_shield(const Board& board);
     void threat_score(const Board& board, Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks);
+    void safety_score(Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks);
     Score hanging_pieces_eval(const Board& board, Search_Stack* stack);
 
     inline void set_search_cancelled() {
