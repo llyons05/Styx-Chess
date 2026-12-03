@@ -661,30 +661,48 @@ void Engine::piece_eval(const Board& board, Search_Stack* stack) {
 void Engine::king_eval(const Board& board, Search_Stack* stack) {
     constexpr Score num_attacker_values[16] = {0, 0, 25, 37, 44, 47, 48, 49, 50, 50, 50, 50, 50, 50, 50, 50};
     stack->eval_data.midgame_score += (king_safety_table[board.bbs.king_sq(WHITE)] - king_safety_table[63 - board.bbs.king_sq(BLACK)]) * 2;
-    stack->eval_data.midgame_score += king_shield(board);
+    stack->eval_data.midgame_score += king_shield(board, stack);
     stack->eval_data.final_score += (stack->eval_data.safety_score[BLACK] * num_attacker_values[stack->eval_data.king_attackers[BLACK]]
                                    - stack->eval_data.safety_score[WHITE] * num_attacker_values[stack->eval_data.king_attackers[WHITE]]) / 100;
 }
 
+template<eColor attackers>
+BB64 good_stormers(BB64 defending_pawns, Search_Stack* stack) {
+    constexpr eColor defenders = !attackers;
+    constexpr Direction forward = (defenders == WHITE) ? NORTH : SOUTH;
+    const BB64 stoppers = defending_pawns | Move_Generator::pawn_attacks<defenders>(defending_pawns & (COLS[3] | COLS[4]));
+    return (stack->eval_data.pawn_control[defenders] & ~stoppers.smear<!forward>()).template smear<forward>()
+         | (stack->eval_data.pawn_control[defenders].smear<forward>() & stoppers.smear<forward>() & stoppers.smear<!forward>() & ~stoppers);
+    // return defending_pawns.shift<forward, 2>().template smear<forward>();
+}
 
-Score Engine::king_shield(const Board& board) {
+Score Engine::king_shield(const Board& board, Search_Stack* stack) {
     constexpr Score shield_1 = 16;
     constexpr Score shield_2 = 12;
     constexpr Score open_file = 12;
     Score white_result = 0;
     Score black_result = 0;
-    BB64 white_pawns = board.bbs[WHITE, PAWN];
-    BB64 black_pawns = board.bbs[BLACK, PAWN];
+    const BB64 white_pawns = board.bbs[WHITE, PAWN];
+    const BB64 black_pawns = board.bbs[BLACK, PAWN];
     U8 white_king_file = square_col(board.bbs.king_sq(WHITE));
     U8 black_king_file = square_col(board.bbs.king_sq(BLACK));
+
     if (square_row(board.bbs.king_sq(WHITE)) == 0) {
         if (white_king_file > FILE_F) {
             white_result += (white_pawns & (BB64(F2) | G2 | H2)).bitcount() * shield_1;
             white_result += (white_pawns & (BB64(F3) | G3 | H3)).bitcount() * shield_2;
             for (int c = FILE_H; c >= FILE_F; c--)
-                if ((white_pawns & COLS[c] & (ROWS[1] | ROWS[2])).empty()) {
+                if ((white_pawns & COLS[c] & (ROWS[1] | ROWS[2])).empty())
                     white_result -= open_file;
+            
+            if (black_pawns & (COLS[5] | COLS[6] | COLS[7]) & (ROWS[3] | ROWS[2])) {
+                const BB64 good_storm = good_stormers<BLACK>(white_pawns, stack);
+                for (int r = 1; r < 3; r++) {
+                    BB64 storming = black_pawns & ROWS[4-r] & (COLS[5] | COLS[6] | COLS[7]);
+                    white_result -= (storming & ~good_storm).bitcount();
+                    white_result -= (storming &  good_storm).bitcount() * r * 3;
                 }
+            }
         }
         else if (white_king_file < FILE_D) {
             white_result += (white_pawns & (BB64(A2) | B2 | C2)).bitcount() * shield_1;
@@ -692,6 +710,15 @@ Score Engine::king_shield(const Board& board) {
             for (int c = FILE_A; c <= FILE_C; c++)
                 if ((white_pawns & COLS[c] & (ROWS[1] | ROWS[2])).empty())
                     white_result -= open_file;
+            
+            if (black_pawns & (COLS[0] | COLS[1] | COLS[2]) & (ROWS[3] | ROWS[2])) {
+                const BB64 good_storm = good_stormers<BLACK>(white_pawns, stack);
+                for (int r = 1; r < 3; r++) {
+                    BB64 storming = black_pawns & ROWS[4-r] & (COLS[0] | COLS[1] | COLS[2]);
+                    white_result -= (storming & ~good_storm).bitcount();
+                    white_result -= (storming &  good_storm).bitcount() * r * 3;
+                }
+            }
         }
     }
     if (square_row(board.bbs.king_sq(BLACK)) == 7) {
@@ -701,6 +728,15 @@ Score Engine::king_shield(const Board& board) {
             for (int c = FILE_H; c >= FILE_F; c--)
                 if ((black_pawns & COLS[c] & (ROWS[6] | ROWS[5])).empty())
                     black_result -= open_file;
+            
+            if (white_pawns & (COLS[5] | COLS[6] | COLS[7]) & (ROWS[4] | ROWS[5])) {
+                const BB64 good_storm = good_stormers<WHITE>(black_pawns, stack);
+                for (int r = 1; r < 3; r++) {
+                    BB64 storming = white_pawns & ROWS[3+r] & (COLS[5] | COLS[6] | COLS[7]);
+                    black_result -= (storming & ~good_storm).bitcount();
+                    black_result -= (storming &  good_storm).bitcount() * r * 3;
+                }
+            }
         }
         else if (black_king_file < FILE_D) {
             black_result += (black_pawns & (BB64(A7) | B7 | C7)).bitcount() * shield_1;
@@ -708,6 +744,15 @@ Score Engine::king_shield(const Board& board) {
             for (int c = FILE_A; c <= FILE_C; c++)
                 if ((black_pawns & COLS[c] & (ROWS[6] | ROWS[5])).empty())
                     black_result -= open_file;
+
+            if (white_pawns & (COLS[0] | COLS[1] | COLS[2]) & (ROWS[4] | ROWS[5])) {
+                const BB64 good_storm = good_stormers<WHITE>(black_pawns, stack);
+                for (int r = 1; r < 3; r++) {
+                    BB64 storming = white_pawns & ROWS[3+r] & (COLS[0] | COLS[1] | COLS[2]);
+                    black_result -= (storming & ~good_storm).bitcount();
+                    black_result -= (storming &  good_storm).bitcount() * r * 3;
+                }
+        }
         }
     }
 

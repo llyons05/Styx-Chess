@@ -120,7 +120,7 @@ private:
     void pawn_eval(const Board& board, Search_Stack* stack);
     void piece_eval(const Board& board, Search_Stack* stack);
     void king_eval(const Board& board, Search_Stack* stack);
-    Score king_shield(const Board& board);
+    Score king_shield(const Board& board, Search_Stack* stack);
     void threat_score(const Board& board, Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks);
     void safety_score(Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks);
     Score hanging_pieces_eval(const Board& board, Search_Stack* stack);
