@@ -28,7 +28,7 @@ struct Eval_Data {
     Score endgame_score = 0;
     Score game_phase = 0;
     Score threat_score[NUM_COLORS]{};
-    Score safety_score[NUM_COLORS]{};
+    Score king_attacker_weight[NUM_COLORS]{};
     U8 king_attacker_count[NUM_COLORS]{};
     BB64 hanging_pieces[NUM_COLORS]{};
     BB64 pawn_control[NUM_COLORS]{};
@@ -46,7 +46,7 @@ struct Eval_Data {
             pawn_control[c] = 0;
             king_zone[c] = 0;
             king_attacker_count[c] = 0;
-            safety_score[c] = 0;
+            king_attacker_weight[c] = 0;
         }
     }
 };
