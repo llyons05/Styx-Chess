@@ -692,6 +692,11 @@ void Engine::piece_eval(const Board& board, Search_Stack* stack) {
 void Engine::king_eval(const Board& board, Search_Stack* stack) {
     stack->eval_data.midgame_score += (king_safety_table[board.bbs.king_sq(WHITE)] - king_safety_table[63 - board.bbs.king_sq(BLACK)]) * 2;
     stack->eval_data.midgame_score += king_shield(board);
+    if (board.bbs.piece_counts[BLACK][QUEEN])
+        stack->eval_data.king_attacker_weight[WHITE] = stack->eval_data.king_attacker_weight[WHITE] * 3 / 2;
+    if (board.bbs.piece_counts[WHITE][QUEEN])
+        stack->eval_data.king_attacker_weight[BLACK] = stack->eval_data.king_attacker_weight[BLACK] * 3 / 2;
+    
     if (stack->eval_data.king_attacker_count[WHITE] > (1 - board.bbs.piece_counts[BLACK][QUEEN]))
         stack->eval_data.final_score -= attacking_king_table[stack->eval_data.king_attacker_weight[WHITE]] / 2;
     if (stack->eval_data.king_attacker_count[BLACK] > (1 - board.bbs.piece_counts[WHITE][QUEEN]))
