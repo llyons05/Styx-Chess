@@ -605,21 +605,6 @@ void Engine::safety_score(const Board& board, Search_Stack* stack, eSquare s, eP
         stack->eval_data.king_attacker_count[!c]++;
         stack->eval_data.king_attacker_weight[!c] += king_zone_attacks.bitcount() * king_attack_value[pt];
     }
-    if (pt > KNIGHT) {
-        BB64 can_x_ray = attacks;
-        if (pt == QUEEN)
-            can_x_ray &= board.bbs[c, QUEEN] | (board.bbs[c, BISHOP] & ~(COLS[square_col(s)] | ROWS[square_row(s)])) | (board.bbs[c, ROOK] & (COLS[square_col(s)] | ROWS[square_row(s)]));
-        else
-            can_x_ray &= board.bbs[c, QUEEN] | board.bbs[c, pt];
-        if (can_x_ray) {
-            BB64 x_ray_attacks = Move_Generator::piece_attacks(s, pt, board.bbs.all() ^ can_x_ray) & ~attacks & stack->eval_data.king_zone[!c];
-            if (x_ray_attacks) {
-                if (!king_zone_attacks)
-                    stack->eval_data.king_attacker_count[!c]++;
-                stack->eval_data.king_attacker_weight[!c] += x_ray_attacks.bitcount() * king_attack_value[pt];
-            }
-        }
-    }
 }
 
 void Engine::pawn_eval(const Board& board, Search_Stack* stack) {
@@ -673,7 +658,10 @@ void Engine::piece_eval(const Board& board, Search_Stack* stack) {
             BB64 pieces = board.bbs[c, pt];
             while (pieces) {
                 eSquare s = pieces.pop();
-                BB64 attacks = Move_Generator::piece_attacks(s, pt, board.bbs.all());
+                BB64 occ = board.bbs.all();
+                if ((pt == BISHOP) || (pt == ROOK))
+                    occ ^= board.bbs[c, pt] | board.bbs[c, QUEEN];
+                BB64 attacks = Move_Generator::piece_attacks(s, pt, occ);
                 BB64 controlled_squares = attacks & ~stack->eval_data.pawn_control[!c] & ~board.bbs[c];
                 Score control_count = controlled_squares.bitcount();
                 mid_control_score[c] += control_count * midgame_control_value[pt];
