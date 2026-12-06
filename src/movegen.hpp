@@ -114,7 +114,7 @@ public:
     static bool is_attacked(const Board& board, eColor attackers, BB64 bb);
     static BB64 attacks(const Board& board, eColor attackers);
     static BB64 attacks_to(const BB64 pieces[NUM_COLORS][NUM_PIECE_TYPES], BB64 occupied, eSquare s);
-
+    static BB64 attacks_to(const BB64 pieces[NUM_PIECE_TYPES], BB64 occupied, BB64 attacked, eColor attackers);
     
     static inline BB64 knight_attacks(eSquare knight) {
         return knight_moves[knight];

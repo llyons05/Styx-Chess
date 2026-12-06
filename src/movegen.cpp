@@ -147,7 +147,7 @@ BB64 Move_Generator::attacks(const Board& board, eColor attackers) {
     BB64 straights = board.bbs[attackers, ROOK] | board.bbs[attackers, QUEEN];
     result |= rook_attacks(straights, board.bbs.all());
     
-    result |= king_attacks(board.bbs[attackers, KING]);
+    result |= king_attacks(board.bbs.king_sq(attackers));
     return result;
 }
 
@@ -179,11 +179,20 @@ bool Move_Generator::is_attacked(const Board& board, eColor attackers, BB64 bb) 
 BB64 Move_Generator::attacks_to(const BB64 pieces[NUM_COLORS][NUM_PIECE_TYPES], BB64 occupied, eSquare s) {
     BB64 result = 0;
     BB64 pawn_threats = (pawn_attacks<BLACK>(s) & pieces[WHITE][PAWN]) | (pawn_attacks<WHITE>(s) & pieces[BLACK][PAWN]);
-    result |= pawn_threats & (pieces[WHITE][PAWN] | pieces[BLACK][PAWN]);
+    result |= pawn_threats & (pieces[WHITE][PAWN] | pieces[BLACK][PAWN]); // TODO: Why does this line exist
     result |= knight_attacks(s) & (pieces[WHITE][KNIGHT] | pieces[BLACK][KNIGHT]);
     result |= bishop_attacks(s, occupied) & (pieces[WHITE][BISHOP] | pieces[WHITE][QUEEN] | pieces[BLACK][BISHOP] | pieces[BLACK][QUEEN]);
     result |= rook_attacks(s, occupied) & (pieces[WHITE][ROOK] | pieces[WHITE][QUEEN] | pieces[BLACK][ROOK] | pieces[BLACK][QUEEN]);
     result |= king_attacks(s) & (pieces[WHITE][KING] | pieces[BLACK][KING]);
+    return result & occupied;
+}
+
+BB64 Move_Generator::attacks_to(const BB64 pieces[NUM_PIECE_TYPES], BB64 occupied, BB64 attacked, eColor attackers) {
+    BB64 result = (attackers == WHITE) ? (pawn_attacks<BLACK>(attacked) & pieces[PAWN]) : (pawn_attacks<WHITE>(attacked) & pieces[PAWN]);
+    result |= knight_attacks(attacked) & pieces[KNIGHT];
+    result |= bishop_attacks(attacked, occupied) & (pieces[BISHOP] | pieces[QUEEN]);
+    result |= rook_attacks(attacked, occupied) & (pieces[ROOK] | pieces[QUEEN]);
+    result |= king_attacks(attacked) & pieces[KING];
     return result & occupied;
 }
 
@@ -225,8 +234,12 @@ BB64 Move_Generator::queen_attacks(BB64 queens, BB64 occupied) {
     return result;
 }
  
-BB64 Move_Generator::king_attacks(BB64 king) {
-    return king_attacks(king.lsb());
+BB64 Move_Generator::king_attacks(BB64 kings) {
+    BB64 result = 0;
+    while (!kings.empty()) {
+        result |= king_attacks(kings.pop());
+    }
+    return result;
 }
 
 template <ePieceType pt>

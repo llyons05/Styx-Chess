@@ -11,6 +11,19 @@ const std::array<int, MAX_MOVES> reductions = [] {
     return table;
 }();
 
+constexpr Score attacking_king_table[100] = {
+    0,  0,   1,   2,   3,   5,   7,   9,  12,  15,
+  18,  22,  26,  30,  35,  39,  44,  50,  56,  62,
+  68,  75,  82,  85,  89,  97, 105, 113, 122, 131,
+ 140, 150, 169, 180, 191, 202, 213, 225, 237, 248,
+ 260, 272, 283, 295, 307, 319, 330, 342, 354, 366,
+ 377, 389, 401, 412, 424, 436, 448, 459, 471, 483,
+ 494, 500, 500, 500, 500, 500, 500, 500, 500, 500,
+ 500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
+ 500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
+ 500, 500, 500, 500, 500, 500, 500, 500, 500, 500
+};
+
 void Engine::clear_hash(U64 bytes) {
     Transposition_Table new_tt(bytes);
     tt = new_tt;
@@ -371,9 +384,9 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
      && !(stack-1)->current_move.is_nullmove()
      && (board.non_pawn_mat(board.stm()) > 0)) {
         Score static_eval = eval(board, stack);
-        if (static_eval >= beta) {
+        if (static_eval >= beta + 40 - depth*2) {
             int r = 2560 + depth * 342;
-            r += (static_eval - beta) * 4;
+            r += std::max(static_eval - beta, 0) * 4;
             stack->reduction = std::clamp(r/1024, 0, depth);
             do_move(board, stack, Move::null());
             update_stack(board, stack+1);
@@ -543,10 +556,16 @@ Score Engine::eval(const Board& board, Search_Stack* stack) {
     e.hanging_pieces[WHITE] = (stack->threats[BLACK] & ~stack->threats[WHITE]) & board.bbs[WHITE];
     e.hanging_pieces[BLACK] = (stack->threats[WHITE] & ~stack->threats[BLACK]) & board.bbs[BLACK];
 
+    stack->eval_data.pawn_control[WHITE] = Move_Generator::pawn_attacks<WHITE>(board.bbs[WHITE, PAWN]);
+    stack->eval_data.pawn_control[BLACK] = Move_Generator::pawn_attacks<BLACK>(board.bbs[BLACK, PAWN]);
+
     e.king_zone[WHITE] = Move_Generator::king_attacks(board.bbs[WHITE, KING]);
-    e.king_zone[WHITE] = e.king_zone[WHITE] | e.king_zone[WHITE].shift<NORTH>();
+    if (square_row(board.bbs.king_sq(WHITE)) == 0)
+        e.king_zone[WHITE] |= e.king_zone[WHITE].shift<NORTH>();
+
     e.king_zone[BLACK] = Move_Generator::king_attacks(board.bbs[BLACK, KING]);
-    e.king_zone[BLACK] = e.king_zone[BLACK] | e.king_zone[BLACK].shift<SOUTH>();
+    if (square_row(board.bbs.king_sq(BLACK)) == 7)
+        e.king_zone[BLACK] |= e.king_zone[BLACK].shift<SOUTH>();
 
     e.final_score += board.bbs.material[WHITE] - board.bbs.material[BLACK];
     e.midgame_score += ((board.bbs[WHITE] & small_center).bitcount() - (board.bbs[BLACK] & small_center).bitcount()) * 10
@@ -579,12 +598,12 @@ void Engine::threat_score(const Board& board, Search_Stack* stack, ePieceType pt
     }
 }
 
-void Engine::safety_score(Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks) {
-    constexpr Score king_attack_value[NUM_PIECE_TYPES] = {0, 10, 10, 20, 40, 0};
+void Engine::safety_score(const Board& board, Search_Stack* stack, eSquare s, ePieceType pt, eColor c, BB64 attacks) {
+    constexpr Score king_attack_value[NUM_PIECE_TYPES] = {0, 2, 2, 3, 4, 0};
     BB64 king_zone_attacks = attacks & stack->eval_data.king_zone[!c];
     if (king_zone_attacks) {
-        stack->eval_data.king_attackers[!c]++;
-        stack->eval_data.safety_score[!c] += king_zone_attacks.bitcount() * king_attack_value[pt];
+        stack->eval_data.king_attacker_count[!c]++;
+        stack->eval_data.king_attacker_weight[!c] += king_zone_attacks.bitcount() * king_attack_value[pt];
     }
 }
 
@@ -598,11 +617,8 @@ void Engine::pawn_eval(const Board& board, Search_Stack* stack) {
     BB64 black_passed = white_pawns.shift<NORTH>().smear<NORTH>();
     black_passed = ~(black_passed | black_passed.shift<EAST>() | black_passed.shift<WEST>());
 
-    BB64 white_attacks = Move_Generator::pawn_attacks<WHITE>(white_pawns);
-    BB64 black_attacks = Move_Generator::pawn_attacks<BLACK>(black_pawns);
-
-    stack->eval_data.pawn_control[WHITE] = white_attacks;
-    stack->eval_data.pawn_control[BLACK] = black_attacks;
+    BB64 white_attacks = stack->eval_data.pawn_control[WHITE];
+    BB64 black_attacks = stack->eval_data.pawn_control[BLACK];
 
     stack->eval_data.midgame_score += (white_attacks.bitcount() - black_attacks.bitcount()) * 4;
     stack->eval_data.endgame_score += (white_attacks.bitcount() - black_attacks.bitcount()) * 4;
@@ -642,7 +658,10 @@ void Engine::piece_eval(const Board& board, Search_Stack* stack) {
             BB64 pieces = board.bbs[c, pt];
             while (pieces) {
                 eSquare s = pieces.pop();
-                BB64 attacks = Move_Generator::piece_attacks(s, pt, board.bbs.all());
+                BB64 occ = board.bbs.all();
+                if ((pt == BISHOP) || (pt == ROOK))
+                    occ ^= board.bbs[c, pt] | board.bbs[c, QUEEN];
+                BB64 attacks = Move_Generator::piece_attacks(s, pt, occ);
                 BB64 controlled_squares = attacks & ~stack->eval_data.pawn_control[!c] & ~board.bbs[c];
                 Score control_count = controlled_squares.bitcount();
                 mid_control_score[c] += control_count * midgame_control_value[pt];
@@ -650,7 +669,7 @@ void Engine::piece_eval(const Board& board, Search_Stack* stack) {
                 if (pt == ROOK)
                     mid_control_score[c] += (controlled_squares & COLS[square_col(s)]).bitcount() * midgame_control_value[pt] / 2;
                 threat_score(board, stack, pt, c, attacks);
-                safety_score(stack, pt, c, attacks);
+                safety_score(board, stack, s, pt, c, attacks);
             }
         }
     }
@@ -659,11 +678,17 @@ void Engine::piece_eval(const Board& board, Search_Stack* stack) {
 }
 
 void Engine::king_eval(const Board& board, Search_Stack* stack) {
-    constexpr Score num_attacker_values[16] = {0, 0, 25, 37, 44, 47, 48, 49, 50, 50, 50, 50, 50, 50, 50, 50};
     stack->eval_data.midgame_score += (king_safety_table[board.bbs.king_sq(WHITE)] - king_safety_table[63 - board.bbs.king_sq(BLACK)]) * 2;
     stack->eval_data.midgame_score += king_shield(board);
-    stack->eval_data.final_score += (stack->eval_data.safety_score[BLACK] * num_attacker_values[stack->eval_data.king_attackers[BLACK]]
-                                   - stack->eval_data.safety_score[WHITE] * num_attacker_values[stack->eval_data.king_attackers[WHITE]]) / 100;
+    if (board.bbs.piece_counts[BLACK][QUEEN])
+        stack->eval_data.king_attacker_weight[WHITE] = stack->eval_data.king_attacker_weight[WHITE] * 3 / 2;
+    if (board.bbs.piece_counts[WHITE][QUEEN])
+        stack->eval_data.king_attacker_weight[BLACK] = stack->eval_data.king_attacker_weight[BLACK] * 3 / 2;
+    
+    if (stack->eval_data.king_attacker_count[WHITE] > (1 - board.bbs.piece_counts[BLACK][QUEEN]))
+        stack->eval_data.final_score -= attacking_king_table[stack->eval_data.king_attacker_weight[WHITE]] / 2;
+    if (stack->eval_data.king_attacker_count[BLACK] > (1 - board.bbs.piece_counts[WHITE][QUEEN]))
+        stack->eval_data.final_score += attacking_king_table[stack->eval_data.king_attacker_weight[BLACK]] / 2;
 }
 
 
