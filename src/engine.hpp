@@ -114,16 +114,7 @@ private:
     bool do_move(Board& board, Search_Stack* stack, const Move& move);
     void undo_move(Board& board, Search_Stack* stack, const Move& move);
     
-    Score eval(const Board& board, Search_Stack* stack);
     Score static_exchange_eval(const Board& board, const Move& move);
-
-    void pawn_eval(const Board& board, Search_Stack* stack);
-    void piece_eval(const Board& board, Search_Stack* stack);
-    void king_eval(const Board& board, Search_Stack* stack);
-    Score king_shield(const Board& board);
-    void threat_score(const Board& board, Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks);
-    void safety_score(const Board& board, Search_Stack* stack, eSquare s, ePieceType pt, eColor c, BB64 attacks);
-    Score hanging_pieces_eval(const Board& board, Search_Stack* stack);
 
     inline void set_search_cancelled() {
         if ((nodes_traversed & 4095) == 0)
@@ -133,24 +124,4 @@ private:
     inline bool in_check(const Board& board, eColor c, Search_Stack* stack) {
         return !(stack->threats[!c] & board.bbs.king_sq(c)).empty();
     }
-};
-
-constexpr BB64 big_center = BB64(C3) | D3 | E3 | F3
-                          | C4 | D4 | E4 | F4
-                          | C5 | D5 | E5 | F5
-                          | C6 | D6 | E6 | F6;
-
-constexpr BB64 small_center = BB64(D4) | E4 | D5 | E5;
-
-constexpr BB64 edges = ROWS[FILE_A] | ROWS[FILE_H] | COLS[0] | COLS[7];
-
-constexpr Score king_safety_table[64] {
-     8,  8,  5,  2,  2,  5,  8,  8,
-     4,  3,  0,  0,  0,  0,  3,  4,
-     0,  0, -3, -3, -3, -3,  0,  0,
-    -3, -5, -5, -5, -5, -5, -5, -3,
-    -5, -5, -6, -7, -7, -6, -5, -5,
-    -7, -7, -7, -7, -7, -7, -7, -7,
-    -8, -8, -8, -8, -8, -8, -8, -8,
-    -8, -8, -8, -8, -8, -8, -8, -8,
 };
