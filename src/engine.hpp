@@ -22,38 +22,8 @@ using Piece_To_Table = Stats<int16_t, HISTORY_ORDERING_VAL, NUM_PIECE_TYPES, 64>
 using Capture_History = Stats<int16_t, CAPTURE_HIST_ORDERING_VAL, NUM_COLORS, NUM_PIECE_TYPES, 64, NUM_PIECE_TYPES>;
 using Continuation_History = MultiArray<Piece_To_Table, NUM_COLORS, NUM_PIECE_TYPES, 64>;
 
-struct Eval_Data {
-    Score final_score = 0;
-    Score midgame_score = 0;
-    Score endgame_score = 0;
-    Score game_phase = 0;
-    Score threat_score[NUM_COLORS]{};
-    Score king_attacker_weight[NUM_COLORS]{};
-    U8 king_attacker_count[NUM_COLORS]{};
-    BB64 hanging_pieces[NUM_COLORS]{};
-    BB64 pawn_control[NUM_COLORS]{};
-    BB64 king_zone[NUM_COLORS]{};
-
-    void reset() {
-        final_score = 0;
-        midgame_score = 0;
-        endgame_score = 0;
-        game_phase = 0;
-
-        for (int c = 0; c < NUM_COLORS; c++) {
-            hanging_pieces[c] = 0;
-            threat_score[c] = 0;
-            pawn_control[c] = 0;
-            king_zone[c] = 0;
-            king_attacker_count[c] = 0;
-            king_attacker_weight[c] = 0;
-        }
-    }
-};
-
 struct Search_Stack {
     BB64 threats[NUM_COLORS]{};
-    Eval_Data eval_data;
     BB_State_Info state_info;
     Piece_To_Table* cont_hist;
     Move current_move = Move::none();
@@ -100,10 +70,10 @@ private:
     void init_stack(const Board& board, Search_Stack* stack_base);
     void update_stack(const Board& board, Search_Stack* stack);
     void set_movescores(Board& board, Move_Generator& mg, Search_Stack* stack, U8 tt_move_id);
+    Score static_exchange_eval(const Board& board, const Move& move);
     void set_killers(const Move& move, Search_Stack* stack);
     void update_history(const Board& board, Search_Stack* stack, const Move& move, Move_Generator& mg, size_t i, Depth d);
     void update_quiet_history(const Board& board, Search_Stack* stack, const Move& move, int bonus);
-
 
     Score search_iterate(Board& board);
     Score search_widen(Board& board, Move_Generator& root_mg, Search_Stack* stack, Depth depth, Score prev_score);
@@ -113,8 +83,6 @@ private:
     
     bool do_move(Board& board, Search_Stack* stack, const Move& move);
     void undo_move(Board& board, Search_Stack* stack, const Move& move);
-    
-    Score static_exchange_eval(const Board& board, const Move& move);
 
     inline void set_search_cancelled() {
         if ((nodes_traversed & 4095) == 0)
