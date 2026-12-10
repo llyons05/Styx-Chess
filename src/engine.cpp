@@ -251,7 +251,8 @@ Score Engine::search_iterate(Board& board) {
 }
 
 Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* stack, Depth depth, Score prev_score) {
-    Score window_size = 50;
+    assert(depth > 0);
+    Score window_size = (depth < 5) ? 50 : 12 + 500/(depth*depth) + abs(prev_score) / 32;
     Score alpha = std::max(prev_score - window_size, -INF_SCORE);
     Score beta  = std::min(prev_score + window_size, INF_SCORE);
     Score score = prev_score;
@@ -274,11 +275,11 @@ Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* 
         }
         else
             break;
-        std::cerr << "RE-SEARCHING\n";
+        // std::cerr << "RE-SEARCHING\n";
         if (fails > 2)
             window_size = INF_SCORE;
         else
-            window_size += window_size/3;
+            window_size += window_size / 2;
         fails++;
     }
     return score;
