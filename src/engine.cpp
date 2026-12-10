@@ -251,7 +251,8 @@ Score Engine::search_iterate(Board& board) {
 }
 
 Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* stack, Depth depth, Score prev_score) {
-    Score window_size = 50;
+    assert(depth > 0);
+    Score window_size = (depth < 5) ? 50 : 12 + 500/(depth*depth) + abs(prev_score) / 32;
     Score alpha = std::max(prev_score - window_size, -INF_SCORE);
     Score beta  = std::min(prev_score + window_size, INF_SCORE);
     Score score = prev_score;
@@ -274,11 +275,11 @@ Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* 
         }
         else
             break;
-
+        // std::cerr << "RE-SEARCHING\n";
         if (fails > 2)
             window_size = INF_SCORE;
         else
-            window_size += window_size/3;
+            window_size += window_size / 2;
         fails++;
     }
     return score;
@@ -289,6 +290,7 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
     set_search_cancelled();
     int chosen_move_idx = 0;
     eEntry_Type tt_flag = TT_LOWERBOUND;
+    Score best_val = -INF_SCORE;
 
     for (size_t i = 0; i < root_mg.movecount; i++) {
         Move& m = root_mg.next_move(i);
@@ -306,24 +308,27 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
             break;
 
         // std::cout << "\tScore: " << val << "\n";
-        if (val > alpha) {
-            chosen_move_idx = i;
-            best_move = m;
-            alpha = val;
-            if (alpha >= beta) {
-                tt_flag = TT_UPPERBOUND;
-                break;
+        if (val > best_val) {
+            best_val = val;
+            if (val > alpha) {
+                chosen_move_idx = i;
+                best_move = m;
+                alpha = val;
+                if (alpha >= beta) {
+                    tt_flag = TT_UPPERBOUND;
+                    break;
+                }
+                tt_flag = TT_EXACT;
             }
-            tt_flag = TT_EXACT;
         }
     }
     if (!search_cancelled) {
-        assert(alpha > -INF_SCORE);
-        tt.store(board.bbs.hash_key, alpha, depth, stack->ply, best_move.id, tt_flag);
+        assert(best_val > -INF_SCORE);
+        tt.store(board.bbs.hash_key, best_val, depth, stack->ply, best_move.id, tt_flag);
     }
     root_mg[chosen_move_idx].score = depth*ROOT_ORDERING_VAL;
     // std::cout << "Best move chosen at depth " << depth << " " << best_move << "\n";
-    return alpha;
+    return best_val;
 }
 
 Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth) {
@@ -381,8 +386,8 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
             Score null_score = -search(board, stack+1, -beta, -(beta - 1), depth - stack->reduction);
             undo_move(board, stack, Move::null());
             stack->reduction = 0;
-            if (null_score >= beta) {
-                return beta;
+            if ((null_score >= beta) && (null_score < MIN_WINNING_SCORE)) {
+                return null_score;
             }
         }
     }
@@ -398,6 +403,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
     Move_Generator mg(board);
     set_movescores(board, mg, stack, tt_move_id);
     eEntry_Type tt_flag = TT_UPPERBOUND;
+    Score best_val = -INF_SCORE;
     U8 best_move_id = 255;
     int moves_tried = 0;
     for (size_t i = 0; i < mg.movecount; i++) {
@@ -445,16 +451,19 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
         if (search_cancelled)
             break;
 
-        if (val > alpha) {
-            alpha = val;
-            best_move_id = m.id;
-            if (alpha >= beta) {
-                tt_flag = TT_LOWERBOUND;
-                set_killers(m, stack);
-                update_history(board, stack, m, mg, i, depth);
-                break;
+        if (val > best_val) {
+            best_val = val;
+            if (val > alpha) {
+                alpha = val;
+                best_move_id = m.id;
+                if (alpha >= beta) {
+                    tt_flag = TT_LOWERBOUND;
+                    set_killers(m, stack);
+                    update_history(board, stack, m, mg, i, depth);
+                    break;
+                }
+                tt_flag = TT_EXACT;
             }
-            tt_flag = TT_EXACT;
         }
     }
     if (moves_tried == 0) {
@@ -466,7 +475,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
 
     if (!search_cancelled) {
         assert(alpha > -INF_SCORE);
-        tt.store(board.bbs.hash_key, alpha, depth, stack->ply, best_move_id, tt_flag);
+        tt.store(board.bbs.hash_key, best_val, depth, stack->ply, best_move_id, tt_flag);
     }
 
     return alpha;
@@ -489,7 +498,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
         return static_eval;
 
     if (static_eval >= beta)
-        return beta;
+        return static_eval;
     if (static_eval > alpha)
         alpha = static_eval;
     
@@ -497,6 +506,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     set_movescores(board, mg, stack, 255);
 
     int legal_moves = 0;
+    Score best_val = static_eval;
     for (size_t i = 0; i < mg.movecount; i++) {
         Move& m = mg.next_move(i);
         if (!do_move(board, stack, m)) {
@@ -515,10 +525,13 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
         if (search_cancelled)
             break;
         
-        if (val > alpha) {
-            alpha = val;
-            if (val >= beta)
-                break;
+        if (val > best_val) {
+            best_val = val;
+            if (val > alpha) {
+                alpha = val;
+                if (val >= beta)
+                    break;
+            }
         }
     }
 
@@ -529,5 +542,5 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
             return 0;
     }
 
-    return alpha;
+    return best_val;
 }
