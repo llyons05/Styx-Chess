@@ -1,5 +1,6 @@
 #include "engine.hpp"
 
+#include "eval.hpp"
 #include "uci.hpp"
 
 #include <math.h>
@@ -10,19 +11,6 @@ const std::array<int, MAX_MOVES> reductions = [] {
         table[i] = int(512 * sqrt(float(i)));
     return table;
 }();
-
-constexpr Score attacking_king_table[100] = {
-    0,  0,   1,   2,   3,   5,   7,   9,  12,  15,
-  18,  22,  26,  30,  35,  39,  44,  50,  56,  62,
-  68,  75,  82,  85,  89,  97, 105, 113, 122, 131,
- 140, 150, 169, 180, 191, 202, 213, 225, 237, 248,
- 260, 272, 283, 295, 307, 319, 330, 342, 354, 366,
- 377, 389, 401, 412, 424, 436, 448, 459, 471, 483,
- 494, 500, 500, 500, 500, 500, 500, 500, 500, 500,
- 500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
- 500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
- 500, 500, 500, 500, 500, 500, 500, 500, 500, 500
-};
 
 void Engine::clear_hash(U64 bytes) {
     Transposition_Table new_tt(bytes);
@@ -383,7 +371,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
      && (depth > 2)
      && !(stack-1)->current_move.is_nullmove()
      && (board.non_pawn_mat(board.stm()) > 0)) {
-        Score static_eval = eval(board, stack);
+        Score static_eval = eval(board);
         if (static_eval >= beta + 40 - depth*2) {
             int r = 2560 + depth * 342;
             r += std::max(static_eval - beta, 0) * 4;
@@ -404,7 +392,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
     if (!flag_in_check
      && (depth <= 3)
      && (abs(alpha) < MIN_WINNING_SCORE)
-     && (eval(board, stack) + 200*depth <= alpha))
+     && (eval(board) + 200*depth <= alpha))
         futility_prune = true;
 
     Move_Generator mg(board);
@@ -496,7 +484,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     if (!(board.bbs.has_mating_material(WHITE) || board.bbs.has_mating_material(BLACK)))
         return 0;
 
-    Score static_eval = eval(board, stack);
+    Score static_eval = eval(board);
     if (stack->ply >= MAX_PLY)
         return static_eval;
 
@@ -542,223 +530,4 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     }
 
     return alpha;
-}
-
-Score Engine::eval(const Board& board, Search_Stack* stack) {
-    Eval_Data& e = stack->eval_data;
-    e.reset();
-    e.game_phase = board.bbs.piece_counts[WHITE][BISHOP] + board.bbs.piece_counts[WHITE][KNIGHT] + 2*board.bbs.piece_counts[WHITE][ROOK] + 4*board.bbs.piece_counts[WHITE][QUEEN]
-                 + board.bbs.piece_counts[BLACK][BISHOP] + board.bbs.piece_counts[BLACK][KNIGHT] + 2*board.bbs.piece_counts[BLACK][ROOK] + 4*board.bbs.piece_counts[BLACK][QUEEN];
-    e.game_phase = std::min(24, e.game_phase);
-    int midgame_weight = e.game_phase;
-    int endgame_weight = 24 - e.game_phase;
-
-    e.hanging_pieces[WHITE] = (stack->threats[BLACK] & ~stack->threats[WHITE]) & board.bbs[WHITE];
-    e.hanging_pieces[BLACK] = (stack->threats[WHITE] & ~stack->threats[BLACK]) & board.bbs[BLACK];
-
-    stack->eval_data.pawn_control[WHITE] = Move_Generator::pawn_attacks<WHITE>(board.bbs[WHITE, PAWN]);
-    stack->eval_data.pawn_control[BLACK] = Move_Generator::pawn_attacks<BLACK>(board.bbs[BLACK, PAWN]);
-
-    e.king_zone[WHITE] = Move_Generator::king_attacks(board.bbs[WHITE, KING]);
-    if (square_row(board.bbs.king_sq(WHITE)) == 0)
-        e.king_zone[WHITE] |= e.king_zone[WHITE].shift<NORTH>();
-
-    e.king_zone[BLACK] = Move_Generator::king_attacks(board.bbs[BLACK, KING]);
-    if (square_row(board.bbs.king_sq(BLACK)) == 7)
-        e.king_zone[BLACK] |= e.king_zone[BLACK].shift<SOUTH>();
-
-    e.final_score += board.bbs.material[WHITE] - board.bbs.material[BLACK];
-    e.midgame_score += ((board.bbs[WHITE] & small_center).bitcount() - (board.bbs[BLACK] & small_center).bitcount()) * 10
-                     + ((board.bbs[WHITE] & big_center).bitcount() - (board.bbs[BLACK] & big_center).bitcount()) * 5;
-
-    pawn_eval(board, stack);
-    piece_eval(board, stack);
-    king_eval(board, stack);
-
-    e.final_score += ((e.midgame_score * midgame_weight) + (e.endgame_score * endgame_weight)) / 24;
-    e.final_score += hanging_pieces_eval(board, stack);
-    e.final_score += (e.threat_score[WHITE] - e.threat_score[BLACK]) / 100;
-
-    if (!board.bbs.has_mating_material(WHITE))
-        e.final_score = std::min(0, e.final_score);
-    if (!board.bbs.has_mating_material(BLACK))
-        e.final_score = std::max(0, e.final_score);
-
-    if (board.stm() == BLACK)
-        e.final_score *= -1;
-
-    return e.final_score;
-}
-
-void Engine::threat_score(const Board& board, Search_Stack* stack, ePieceType pt, eColor c, BB64 attacks) {
-    BB64 threatening = attacks & board.bbs[!c];
-    while (threatening) {
-        ePieceType threat_pt = board.bbs.piece_at(threatening.pop()).pt;
-        stack->eval_data.threat_score[c] += 1000 + (mat_val(threat_pt) - mat_val(pt));
-    }
-}
-
-void Engine::safety_score(const Board& board, Search_Stack* stack, eSquare s, ePieceType pt, eColor c, BB64 attacks) {
-    constexpr Score king_attack_value[NUM_PIECE_TYPES] = {0, 2, 2, 3, 4, 0};
-    BB64 king_zone_attacks = attacks & stack->eval_data.king_zone[!c];
-    if (king_zone_attacks) {
-        stack->eval_data.king_attacker_count[!c]++;
-        stack->eval_data.king_attacker_weight[!c] += king_zone_attacks.bitcount() * king_attack_value[pt];
-    }
-}
-
-void Engine::pawn_eval(const Board& board, Search_Stack* stack) {
-    BB64 white_pawns = board.bbs[WHITE, PAWN];
-    BB64 black_pawns = board.bbs[BLACK, PAWN];
-
-    BB64 white_passed = black_pawns.shift<SOUTH>().smear<SOUTH>();
-    white_passed = ~(white_passed | white_passed.shift<EAST>() | white_passed.shift<WEST>());
-
-    BB64 black_passed = white_pawns.shift<NORTH>().smear<NORTH>();
-    black_passed = ~(black_passed | black_passed.shift<EAST>() | black_passed.shift<WEST>());
-
-    BB64 white_attacks = stack->eval_data.pawn_control[WHITE];
-    BB64 black_attacks = stack->eval_data.pawn_control[BLACK];
-
-    stack->eval_data.midgame_score += (white_attacks.bitcount() - black_attacks.bitcount()) * 4;
-    stack->eval_data.endgame_score += (white_attacks.bitcount() - black_attacks.bitcount()) * 4;
-
-    threat_score(board, stack, PAWN, WHITE, white_attacks);
-    threat_score(board, stack, PAWN, BLACK, black_attacks);
-
-    while (white_pawns) {
-        eSquare s = white_pawns.pop();
-        U8 row = square_row(s);
-        if ((COLS[square_col(s)] & white_attacks).empty()) // Isolated Pawns
-            stack->eval_data.final_score -= big_center.filled(s) ? 8 : 6;
-        if (white_passed.filled(s))
-            stack->eval_data.endgame_score += row * 15;
-        else if (row > 3)
-            stack->eval_data.endgame_score += (row - 3) * 5;
-    }
-    while (black_pawns) {
-        eSquare s = black_pawns.pop();
-        U8 row = square_row(s);
-        if ((COLS[square_col(s)] & black_attacks).empty())
-            stack->eval_data.final_score += big_center.filled(s) ? 8 : 6;
-        if (black_passed.filled(s))
-            stack->eval_data.endgame_score -= (7 - row) * 15;
-        else if (row < 4)
-            stack->eval_data.endgame_score -= (4 - row) * 5;
-    }
-}
-
-void Engine::piece_eval(const Board& board, Search_Stack* stack) {
-    constexpr Score midgame_control_value[NUM_PIECE_TYPES] = {0, 8, 6, 3, 2, 0};
-    constexpr Score endgame_control_value[NUM_PIECE_TYPES] = {0, 6, 6, 6, 4, 0};
-    Score mid_control_score[NUM_COLORS]{};
-    Score end_control_score[NUM_COLORS]{};
-    for (eColor c = WHITE; c <= BLACK; c++) {
-        for (ePieceType pt = KNIGHT; pt <= QUEEN; pt++) {
-            BB64 pieces = board.bbs[c, pt];
-            while (pieces) {
-                eSquare s = pieces.pop();
-                BB64 occ = board.bbs.all();
-                if ((pt == BISHOP) || (pt == ROOK))
-                    occ ^= board.bbs[c, pt] | board.bbs[c, QUEEN];
-                BB64 attacks = Move_Generator::piece_attacks(s, pt, occ);
-                BB64 controlled_squares = attacks & ~stack->eval_data.pawn_control[!c] & ~board.bbs[c];
-                Score control_count = controlled_squares.bitcount();
-                mid_control_score[c] += control_count * midgame_control_value[pt];
-                end_control_score[c] += control_count * endgame_control_value[pt];
-                if (pt == ROOK)
-                    mid_control_score[c] += (controlled_squares & COLS[square_col(s)]).bitcount() * midgame_control_value[pt] / 2;
-                threat_score(board, stack, pt, c, attacks);
-                safety_score(board, stack, s, pt, c, attacks);
-            }
-        }
-    }
-    stack->eval_data.midgame_score += mid_control_score[WHITE] - mid_control_score[BLACK];
-    stack->eval_data.endgame_score += end_control_score[WHITE] - end_control_score[BLACK];
-}
-
-void Engine::king_eval(const Board& board, Search_Stack* stack) {
-    stack->eval_data.midgame_score += (king_safety_table[board.bbs.king_sq(WHITE)] - king_safety_table[63 - board.bbs.king_sq(BLACK)]) * 2;
-    stack->eval_data.midgame_score += king_shield(board);
-    if (board.bbs.piece_counts[BLACK][QUEEN])
-        stack->eval_data.king_attacker_weight[WHITE] = stack->eval_data.king_attacker_weight[WHITE] * 3 / 2;
-    if (board.bbs.piece_counts[WHITE][QUEEN])
-        stack->eval_data.king_attacker_weight[BLACK] = stack->eval_data.king_attacker_weight[BLACK] * 3 / 2;
-    
-    if (stack->eval_data.king_attacker_count[WHITE] > (1 - board.bbs.piece_counts[BLACK][QUEEN]))
-        stack->eval_data.final_score -= attacking_king_table[stack->eval_data.king_attacker_weight[WHITE]] / 2;
-    if (stack->eval_data.king_attacker_count[BLACK] > (1 - board.bbs.piece_counts[WHITE][QUEEN]))
-        stack->eval_data.final_score += attacking_king_table[stack->eval_data.king_attacker_weight[BLACK]] / 2;
-}
-
-
-Score Engine::king_shield(const Board& board) {
-    constexpr Score shield_1 = 16;
-    constexpr Score shield_2 = 12;
-    constexpr Score open_file = 12;
-    Score white_result = 0;
-    Score black_result = 0;
-    BB64 white_pawns = board.bbs[WHITE, PAWN];
-    BB64 black_pawns = board.bbs[BLACK, PAWN];
-    U8 white_king_file = square_col(board.bbs.king_sq(WHITE));
-    U8 black_king_file = square_col(board.bbs.king_sq(BLACK));
-    if (square_row(board.bbs.king_sq(WHITE)) == 0) {
-        if (white_king_file > FILE_F) {
-            white_result += (white_pawns & (BB64(F2) | G2 | H2)).bitcount() * shield_1;
-            white_result += (white_pawns & (BB64(F3) | G3 | H3)).bitcount() * shield_2;
-            for (int c = FILE_H; c >= FILE_F; c--)
-                if ((white_pawns & COLS[c] & (ROWS[1] | ROWS[2])).empty()) {
-                    white_result -= open_file;
-                }
-        }
-        else if (white_king_file < FILE_D) {
-            white_result += (white_pawns & (BB64(A2) | B2 | C2)).bitcount() * shield_1;
-            white_result += (white_pawns & (BB64(A3) | B3 | C3)).bitcount() * shield_2;
-            for (int c = FILE_A; c <= FILE_C; c++)
-                if ((white_pawns & COLS[c] & (ROWS[1] | ROWS[2])).empty())
-                    white_result -= open_file;
-        }
-    }
-    if (square_row(board.bbs.king_sq(BLACK)) == 7) {
-        if (black_king_file > FILE_F) {
-            black_result += (black_pawns & (BB64(F7) | G7 | H7)).bitcount() * shield_1;
-            black_result += (black_pawns & (BB64(F6) | G6 | H6)).bitcount() * shield_2;
-            for (int c = FILE_H; c >= FILE_F; c--)
-                if ((black_pawns & COLS[c] & (ROWS[6] | ROWS[5])).empty())
-                    black_result -= open_file;
-        }
-        else if (black_king_file < FILE_D) {
-            black_result += (black_pawns & (BB64(A7) | B7 | C7)).bitcount() * shield_1;
-            black_result += (black_pawns & (BB64(A6) | B6 | C6)).bitcount() * shield_2;
-            for (int c = FILE_A; c <= FILE_C; c++)
-                if ((black_pawns & COLS[c] & (ROWS[6] | ROWS[5])).empty())
-                    black_result -= open_file;
-        }
-    }
-
-    Score result = (white_result*(board.bbs.material[BLACK] - mat_val(KING) - board.bbs.piece_counts[BLACK][PAWN] * mat_val(PAWN)) 
-                  - black_result*(board.bbs.material[WHITE] - mat_val(KING) - board.bbs.piece_counts[WHITE][PAWN] * mat_val(PAWN))) / (starting_material - 8*mat_val(PAWN));
-    return result;
-}
-
-Score Engine::hanging_pieces_eval(const Board& board, Search_Stack* stack) {
-    BB64 white_hanging = stack->eval_data.hanging_pieces[WHITE];
-    BB64 black_hanging = stack->eval_data.hanging_pieces[BLACK];
-
-    Score white_scalar = board.stm() == WHITE ? (white_hanging.bitcount() > 1 ? 8 : 16) : 4;
-    Score black_scalar = board.stm() == BLACK ? (black_hanging.bitcount() > 1 ? 8 : 16) : 4;
-
-    Score result = 0;
-    while (white_hanging) {
-        eSquare s = white_hanging.pop();
-        Piece p = board.bbs.piece_at(s);
-        result -= mat_val(p.pt) / white_scalar;
-    }
-
-    while (black_hanging) {
-        eSquare s = black_hanging.pop();
-        Piece p = board.bbs.piece_at(s);
-        result += mat_val(p.pt) / black_scalar;
-    }
-    return result;
 }

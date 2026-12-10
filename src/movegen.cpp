@@ -52,12 +52,12 @@ void Move_Generator::gen_pawn_moves() {
         eSquare s = pawns.pop();
         BB64 p(s);
         BB64 valid_moves = p.shift<forward>() & ~bbs.all();
-        valid_moves |= (valid_moves & ROWS[relative_row(C, 2)]).shift<forward>() & ~bbs.all();
+        valid_moves |= (valid_moves & ROWS[relative_row<C>(2)]).template shift<forward>() & ~bbs.all();
         
         BB64 takes = (p.shift<take1>() | p.shift<take2>());
         valid_moves |= takes & bbs[!C];
         
-        if ((p & ROWS[relative_row(C, 6)]).empty()) { // If we're not on the second-to-last row, do normal moves
+        if ((p & ROWS[relative_row<C>(6)]).empty()) { // If we're not on the second-to-last row, do normal moves
             write_moves(PAWN, PAWN, s, valid_moves, MFLAG_NORMAL);
         }
         else { // If we ARE on the second-to-last row, all of our moves will result in a promotion.
@@ -68,7 +68,7 @@ void Move_Generator::gen_pawn_moves() {
         }
 
         // En passant stuff
-        if ((bbs.ep_square != NULL_SQUARE) && !(p & ROWS[relative_row(C, 4)]).empty())
+        if ((bbs.ep_square != NULL_SQUARE) && !(p & ROWS[relative_row<C>(4)]).empty())
             write_moves(PAWN, PAWN, s, takes & BB64(bbs.ep_square), MFLAG_EP);
     }
 }

@@ -87,8 +87,9 @@ struct Time_Info {
 };
 
 
-constexpr U8 relative_row(eColor c, U8 row) {
-    return (c == WHITE) ? 0 + row : 7 - row;
+template <eColor C>
+constexpr U8 relative_row(U8 row) {
+    return (C == WHITE) ? row : 7 - row;
 }
 
 
@@ -242,6 +243,11 @@ enum Direction : U8 {
 
 constexpr Direction operator!(Direction dir) {
     return Direction((dir + 4) % NUM_DIRECTIONS);
+}
+
+template <eColor C>
+constexpr Direction dir_forward() {
+    return (C == WHITE) ? NORTH : SOUTH;
 }
 
 
