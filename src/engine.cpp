@@ -339,7 +339,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
         return 0;
     
     bool flag_in_check = in_check(board, board.stm(), stack);
-    // if (flag_in_check) depth++;
+    if (flag_in_check) depth++;
 
     if (board.is_draw()) {
         return 0;
