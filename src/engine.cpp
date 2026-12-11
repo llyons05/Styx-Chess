@@ -345,6 +345,9 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
         return 0;
     }
 
+    if ((depth <= 0) || (stack->ply >= MAX_PLY))
+        return q_search(board, stack, alpha, beta);
+    
     TT_Entry& tt_entry = tt.at(board.bbs.hash_key);
     U8 tt_move_id = 255;
     if (tt_entry.hash == board.bbs.hash_key) {
@@ -361,9 +364,6 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
         if (alpha >= beta)
             return alpha;
     }
-
-    if ((depth <= 0) || (stack->ply >= MAX_PLY))
-        return q_search(board, stack, alpha, beta);
 
     // Mate distance pruning
     Score mate_score = MAX_SCORE - stack->ply;
@@ -493,6 +493,21 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     if (!(board.bbs.has_mating_material(WHITE) || board.bbs.has_mating_material(BLACK)))
         return 0;
 
+    TT_Entry& tt_entry = tt.at(board.bbs.hash_key);
+    U8 tt_move_id = 255;
+    if (tt_entry.hash == board.bbs.hash_key) {
+        tt_move_id = tt_entry.best_move_id;
+        if (tt_entry.depth >= 0) {
+            Score tt_eval = tt_entry.root_relative_eval(stack->ply);
+            if (tt_entry.entry_type == TT_EXACT)
+                return tt_eval;
+            if ((tt_entry.entry_type == TT_UPPERBOUND) && (tt_eval <= alpha))
+                return tt_eval;
+            if ((tt_entry.entry_type == TT_LOWERBOUND) && (tt_eval >= beta))
+                return tt_eval;
+        }
+    }
+
     Score static_eval = eval(board);
     if (stack->ply >= MAX_PLY)
         return static_eval;
@@ -507,7 +522,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     }
     
     Move_Generator mg(board);
-    set_movescores(board, mg, stack, 255);
+    set_movescores(board, mg, stack, tt_move_id);
 
     int legal_moves = 0;
     U8 best_move_id = 255;
