@@ -497,15 +497,20 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     if (stack->ply >= MAX_PLY)
         return static_eval;
 
+    eEntry_Type tt_flag = TT_UPPERBOUND;
+
     if (static_eval >= beta)
         return static_eval;
-    if (static_eval > alpha)
+    if (static_eval > alpha) {
         alpha = static_eval;
+        tt_flag = TT_EXACT;
+    }
     
     Move_Generator mg(board);
     set_movescores(board, mg, stack, 255);
 
     int legal_moves = 0;
+    U8 best_move_id = 255;
     Score best_val = static_eval;
     for (size_t i = 0; i < mg.movecount; i++) {
         Move& m = mg.next_move(i);
@@ -529,8 +534,12 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
             best_val = val;
             if (val > alpha) {
                 alpha = val;
-                if (val >= beta)
+                best_move_id = m.id;
+                tt_flag = TT_EXACT;
+                if (val >= beta) {
+                    tt_flag = TT_LOWERBOUND;
                     break;
+                }
             }
         }
     }
@@ -540,6 +549,11 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
             return -MAX_SCORE + stack->ply;
 		else
             return 0;
+    }
+
+    if (!search_cancelled) {
+        assert(alpha > -INF_SCORE);
+        tt.store(board.bbs.hash_key, best_val, 0, stack->ply, best_move_id, tt_flag);
     }
 
     return best_val;
