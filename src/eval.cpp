@@ -147,7 +147,7 @@ void Eval_Data::pawn_eval() {
         if ((COLS[square_col(s)] & pawn_control[C]).empty())
             final_scores[C] -= big_center.filled(s) ? 8 : 6;
         if (passed.filled(s))
-            endgame_scores[C] += row * 15;
+            endgame_scores[C] += row * row * 4;
         else if (row > 3)
             endgame_scores[C] += (row - 3) * 5;
     }
