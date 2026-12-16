@@ -85,6 +85,7 @@ private:
     Score search_root(Board& board, Move_Generator& root_mg, Search_Stack* stack, Score alpha, Score beta, Depth depth);
     template <Node_Type node_type>
     Score search(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth);
+    template <Node_Type node_type>
     Score q_search(Board& board, Search_Stack* stack, Score alpha, Score beta);
     
     bool do_move(Board& board, Search_Stack* stack, const Move& move);

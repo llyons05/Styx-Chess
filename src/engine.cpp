@@ -317,7 +317,7 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
             val = -search<PV>(board, stack+1, -beta, -alpha, depth-1);
             if (val <= alpha) {
                 undo_move(board, stack, m);
-                return alpha;
+                return val;
             }
         }
         else {
@@ -373,7 +373,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
     }
 
     if ((depth <= 0) || (stack->ply >= MAX_PLY))
-        return q_search(board, stack, alpha, beta);
+        return q_search<node_type>(board, stack, alpha, beta);
     
     TT_Entry& tt_entry = tt.at(board.bbs.hash_key);
     U8 tt_move_id = 255;
@@ -467,7 +467,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
             else
                 r -= m.score/4;
             if (is_pv)
-                r -= 1024;
+                r -= 1536;
             stack->reduction = std::clamp(r/1024, 0, new_depth);
         }
 
@@ -478,11 +478,11 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
             val = -search<NonPV>(board, stack+1, -alpha-1, -alpha, new_depth - stack->reduction);
             if (val > alpha && stack->reduction) {
                 if (is_pv) re_searches++;
-                val = -search<node_type>(board, stack+1, -beta, -alpha, new_depth);
+                val = -search<node_type>(board, stack+1, -alpha-1, -alpha, new_depth);
             }
             if (is_pv && val > alpha) {
                 re_searches++;
-                val = -search<node_type>(board, stack+1, -beta, -alpha, new_depth - stack->reduction);
+                val = -search<node_type>(board, stack+1, -beta, -alpha, new_depth);
             }
         }
 
@@ -522,6 +522,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
 }
 
 
+template <Node_Type node_type>
 Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score beta) {
     assert(stack->ply <= MAX_PLY);
     nodes_traversed++;
@@ -529,6 +530,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     if (search_cancelled)
         return 0;
 
+    constexpr bool is_pv = node_type == PV;
     // The only draws that can happen in quiescence are insufficient material (or stalemate, but we check that too)
     if (!(board.bbs.has_mating_material(WHITE) || board.bbs.has_mating_material(BLACK)))
         return 0;
@@ -537,7 +539,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     U8 tt_move_id = 255;
     if (tt_entry.hash == board.bbs.hash_key) {
         tt_move_id = tt_entry.best_move_id;
-        if (tt_entry.depth >= 0) {
+        if (!is_pv && (tt_entry.depth >= 0)) {
             Score tt_eval = tt_entry.root_relative_eval(stack->ply);
             if (tt_entry.entry_type == TT_EXACT)
                 return tt_eval;
@@ -583,7 +585,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
         }
         update_stack(board, stack+1);
         // if (best_val > -INF_SCORE && !m.is_capture())   {std::cerr << "NON CAP\n"; board.print();}
-        Score val = -q_search(board, stack+1, -beta, -alpha);
+        Score val = -q_search<node_type>(board, stack+1, -beta, -alpha);
         undo_move(board, stack, m);
         
         if (search_cancelled)
