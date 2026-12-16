@@ -4,6 +4,7 @@
 #include "uci.hpp"
 #include "utils.hpp"
 
+#include <csignal>
 #include <future>
 #include <iostream>
 #include <string>
@@ -110,8 +111,13 @@ void comp_mode() {
     std::future<int> engine_future;
     while (true) {
         std::string line;
-        if (!std::getline(std::cin, line) || line.starts_with("quit"))
+        if (!std::getline(std::cin, line) || line.starts_with("quit")) {
+            engine.external_cancel.store(true, std::memory_order::relaxed);
+            if (engine_future.valid())
+                engine_future.get();
             break;
+        }
+
         if (engine_future.valid() && (engine_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
             engine_future.get();
         
@@ -119,11 +125,6 @@ void comp_mode() {
 
         if (com.engine_go) {
             engine_future = std::async(std::launch::async, engine_go, std::ref(board), std::ref(engine), std::ref(com.tc_info));
-        }
-
-        if (com.engine_quit) {
-            engine_future.get();
-            exit(0);
         }
     }
 }
