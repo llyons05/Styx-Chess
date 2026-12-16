@@ -11,7 +11,7 @@ constexpr BB64 small_center = BB64(D4) | E4 | D5 | E5;
 
 constexpr BB64 edges = ROWS[0] | ROWS[7] | COLS[0] | COLS[7];
 
-constexpr Score king_safety_table[64] {
+constexpr Score mid_king_safety_table[64] {
      8,  8,  5,  2,  2,  5,  8,  8,
      4,  3,  0,  0,  0,  0,  3,  4,
      0,  0, -3, -3, -3, -3,  0,  0,
@@ -20,6 +20,17 @@ constexpr Score king_safety_table[64] {
     -7, -7, -7, -7, -7, -7, -7, -7,
     -8, -8, -8, -8, -8, -8, -8, -8,
     -8, -8, -8, -8, -8, -8, -8, -8,
+};
+
+constexpr Score end_king_safety_table[64] {
+    -8, -7, -6, -5, -5, -6, -7, -8,
+    -7, -6, -4, -3, -3, -4, -6, -7,
+    -6, -4, -2, -1, -1, -2, -4, -6,
+    -5, -3, -1,  0,  0, -1, -3, -5,
+    -5, -3, -1,  0,  0, -1, -3, -5,
+    -6, -4, -2, -1, -1, -2, -4, -6,
+    -7, -6, -4, -3, -3, -4, -6, -7,
+    -8, -7, -6, -5, -5, -6, -7, -8,
 };
 
 constexpr Score attacking_king_table[100] = {
@@ -206,9 +217,14 @@ void Eval_Data::king_attack_score(ePieceType pt, BB64 attacks) {
 
 template <eColor C>
 void Eval_Data::king_eval() {
-    if (C == WHITE) midgame_scores[C] += king_safety_table[     board.bbs.king_sq(C)] * 2;
-    else            midgame_scores[C] += king_safety_table[63 - board.bbs.king_sq(C)] * 2;
-
+    if (C == WHITE) {
+        midgame_scores[C] += mid_king_safety_table[board.bbs.king_sq(C)] * 2;
+        endgame_scores[C] += end_king_safety_table[board.bbs.king_sq(C)];
+    }
+    else {
+        midgame_scores[C] += mid_king_safety_table[63 - board.bbs.king_sq(C)] * 2;
+        endgame_scores[C] += end_king_safety_table[63 - board.bbs.king_sq(C)];
+    }
     midgame_scores[C] += king_shield<C>();
     
     if (board.bbs.piece_counts[C][QUEEN])
