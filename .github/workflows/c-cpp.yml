@@ -45,12 +45,15 @@ jobs:
           make VERSION="${VERSION}"
 
       - name: Ensure perft.sh is executable
-        run: chmod +x ./test/perft.sh
+        run: |
+          chmod +x ./test/perft.sh
+          chmod +x ./test/uci_test.sh
 
       - name: Run tests
         run: |
           set -o pipefail
           ./test/perft.sh ../engines/styx_${{ steps.artifact_version.outputs.version }}-linux 2>&1 | tee test-output.log
+          ./test/uci_test.sh ../engines/styx_${{ steps.artifact_version.outputs.version }}-linux 2>&1 | tee test-output.log
         shell: bash
 
       - name: Build Linux project
