@@ -29,7 +29,7 @@ public:
     static void uciok();
     static void readyok();
     static void bestmove(const Move& move);
-    static void info(U64 nodes, Depth depth, TimePoint start_time, Score val, U64 hash_full);
+    static void info(U64 nodes, Depth depth, TimePoint start_time, Score val, U64 hash_full, const PV_Moves& pv);
     static void option(const std::string& name, const std::string& opts);
 
 private:

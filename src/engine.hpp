@@ -5,6 +5,7 @@
 #include "utils.hpp"
 
 #include <atomic>
+#include <cstring>
 
 constexpr int TT_ORDERING_VAL       = 100000;
 constexpr int ROOT_ORDERING_VAL     = 100000;
@@ -27,10 +28,36 @@ enum Node_Type {
     PV
 };
 
+struct PV_Moves {
+    Move moves[MAX_PLY + 1];
+    size_t movecount = 0;
+
+    void clear() {movecount = 0;}
+
+    void push_back(Move& move) {
+        moves[movecount++] = move;
+    }
+
+    void update(Move& move, const PV_Moves* child_pv) {
+        assert(child_pv == nullptr || child_pv->movecount <= MAX_PLY);
+        movecount = child_pv ? child_pv->movecount : 0;
+
+        if (child_pv)
+            std::memcpy(moves + 1, child_pv->moves, movecount * sizeof(Move));
+
+        moves[0] = move;
+        ++movecount;
+    }
+
+    PV_Moves& operator=(const PV_Moves&) = default;
+};
+
 struct Search_Stack {
+    PV_Moves pv;
     BB64 threats[NUM_COLORS]{};
     BB_State_Info state_info;
     Piece_To_Table* cont_hist;
+    
     Move current_move = Move::none();
     Depth reduction = 0;
     int ply = 0;
@@ -90,6 +117,8 @@ private:
     
     bool do_move(Board& board, Search_Stack* stack, const Move& move);
     void undo_move(Board& board, Search_Stack* stack, const Move& move);
+
+    void extend_pv(Board& board, PV_Moves& pv);
 
     inline void set_search_cancelled() {
         if ((nodes_traversed & 4095) == 0)
