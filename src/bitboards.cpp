@@ -97,10 +97,11 @@ Bitboards::Bitboards(std::string fen) {
     else
         ep_square = str_to_square(ep_section);
     
-    index += 4;
+    index += 3 + (ep_square != NULL_SQUARE);
     if (index + 2 < fen.size())
         fifty_move_rule = std::stoi(fen.substr(index, 2));
-    
+    else
+        fifty_move_rule = 0;
     if (stm == BLACK)
         hash_key ^= zobrist.color();
     hash_key ^= zobrist.ep(ep_square);

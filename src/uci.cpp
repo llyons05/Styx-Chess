@@ -63,7 +63,7 @@ void UCI_Command::bestmove(const Move& move) {
     send_command("bestmove " + move.long_alg());
 }
 
-void UCI_Command::info(U64 nodes, Depth depth, TimePoint start_time, Score score, U64 hash_full) {
+void UCI_Command::info(U64 nodes, Depth depth, TimePoint start_time, Score score, U64 hash_full, const PV_Moves& pv) {
     std::string info_str = "info nodes " + std::to_string(nodes) + " depth " + std::to_string(depth) + " score ";
     if (abs(score) >= MIN_WINNING_SCORE) {
         if (score < 0)
@@ -79,6 +79,11 @@ void UCI_Command::info(U64 nodes, Depth depth, TimePoint start_time, Score score
         info_str += " nps " + std::to_string(int64_t(1000 * double(nodes)/double(elapsed)));
     
     info_str += " hashfull " + std::to_string(hash_full);
+
+    if (pv.movecount > 0)
+        info_str += " pv ";
+    for (size_t i = 0; i < pv.movecount; i++)
+        info_str += pv.moves[i].long_alg() + " ";
     send_command(info_str);
 }
 

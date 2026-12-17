@@ -40,7 +40,6 @@ void Engine::new_game() {
 Move Engine::find_move(Board& board, const Time_Info& tc_info) {
     prepare_for_search(board, tc_info);
     search_iterate(board);
-    
     return best_move;
 }
 
@@ -232,18 +231,19 @@ void Engine::undo_move(Board& board, Search_Stack* stack, const Move& move) {
 }
 
 Score Engine::search_iterate(Board& board) {
-    Search_Stack stack[MAX_PLY + 2] {};
-    init_stack(board, stack);
+    Search_Stack stack_base[MAX_PLY + 2] {};
+    init_stack(board, stack_base);
+    Search_Stack* root_stack = stack_base+1;
     Move_Generator root_mg(board);
-    set_movescores(board, root_mg, stack+1, 255);
+    set_movescores(board, root_mg, root_stack, 255);
 
     Depth current_depth = 1;
-    Score final_val = search_root(board, root_mg, stack+1, -INF_SCORE, INF_SCORE, current_depth++);
-    UCI_Command::info(nodes_traversed, 1, start_time, final_val, tt.hashfull());
+    Score final_val = search_root(board, root_mg, root_stack, -INF_SCORE, INF_SCORE, current_depth++);
+    UCI_Command::info(nodes_traversed, 1, start_time, final_val, tt.hashfull(), root_stack->pv);
 
     while (((abs(final_val) < MAX_SCORE - current_depth)) && !search_cancelled && (current_depth < MAX_PLY)) {
-        final_val = search_widen(board, root_mg, stack+1, current_depth, final_val);
-        UCI_Command::info(nodes_traversed, current_depth, start_time, final_val, tt.hashfull());
+        final_val = search_widen(board, root_mg, root_stack, current_depth, final_val);
+        UCI_Command::info(nodes_traversed, current_depth, start_time, final_val, tt.hashfull(), root_stack->pv);
         current_depth++;
     }
 
@@ -255,12 +255,19 @@ Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* 
     Score window_size = (depth < 5) ? 50 : 12 + 500/(depth*depth) + abs(prev_score) / 32;
     Score alpha = std::max(prev_score - window_size, -INF_SCORE);
     Score beta  = std::min(prev_score + window_size, INF_SCORE);
+    PV_Moves prev_pv = stack->pv;
     Score score = prev_score;
     U8 fails = 0;
     while (true) {
         score = search_root(board, root_mg, stack, alpha, beta, depth);
         if (search_cancelled) {
-            if (score <= alpha)
+            if (stack->pv.movecount == 1) {
+                if ((prev_pv.movecount > 0) && (prev_pv.moves[0].id == stack->pv.moves[0].id) && ((score >= MIN_WINNING_SCORE) == (prev_score >= MIN_WINNING_SCORE)))
+                    stack->pv = prev_pv;
+                else
+                    extend_pv(board, stack->pv);
+            }
+            if (score <= -INF_SCORE)
                 score = prev_score;
             break;
         }
@@ -291,17 +298,30 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
     int chosen_move_idx = 0;
     eEntry_Type tt_flag = TT_LOWERBOUND;
     Score best_val = -INF_SCORE;
-
+    int moves_tried = 0;
     for (size_t i = 0; i < root_mg.movecount; i++) {
         Move& m = root_mg.next_move(i);
-        // std::cout << "Playing move " << m << " at depth " << depth << " score=" << m.score << "\n";
+        Score val = -INF_SCORE;
+        // std::cerr << "Playing move " << m << " at depth " << depth << " score=" << m.score << "\n";
         if (!do_move(board, stack, m)) {
             undo_move(board, stack, m);
             m.score = -INF_SCORE;
             continue;
         }
+        moves_tried++;
         update_stack(board, stack+1);
-        Score val = -search(board, stack+1, -beta, -alpha, depth - 1);
+        (stack+1)->pv.clear();
+
+        if (moves_tried <= 1) {
+            val = -search<PV>(board, stack+1, -beta, -alpha, depth-1);
+            if (val <= alpha) {
+                undo_move(board, stack, m);
+                return val;
+            }
+        }
+        else if (-search<NonPV>(board, stack+1, -alpha - 1, -alpha, depth-1) > alpha)
+            val = -search<PV>(board, stack+1, -beta, -alpha, depth-1);
+        
         undo_move(board, stack, m);
 
         if (search_cancelled)
@@ -314,6 +334,7 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
                 chosen_move_idx = i;
                 best_move = m;
                 alpha = val;
+                stack->pv.update(m, &(stack+1)->pv);
                 if (alpha >= beta) {
                     tt_flag = TT_UPPERBOUND;
                     break;
@@ -331,6 +352,7 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
     return best_val;
 }
 
+template <Node_Type node_type>
 Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth) {
     assert(stack->ply <= MAX_PLY);
     nodes_traversed++;
@@ -338,6 +360,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
     if (search_cancelled)
         return 0;
     
+    constexpr bool is_pv = node_type == PV;
     bool flag_in_check = in_check(board, board.stm(), stack);
     if (flag_in_check) depth++;
 
@@ -346,13 +369,13 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
     }
 
     if ((depth <= 0) || (stack->ply >= MAX_PLY))
-        return q_search(board, stack, alpha, beta);
+        return q_search<node_type>(board, stack, alpha, beta);
     
     TT_Entry& tt_entry = tt.at(board.bbs.hash_key);
     U8 tt_move_id = 255;
     if (tt_entry.hash == board.bbs.hash_key) {
         tt_move_id = tt_entry.best_move_id;
-        if (tt_entry.depth >= depth) {
+        if (!is_pv && (tt_entry.depth >= depth)) {
             Score tt_eval = tt_entry.root_relative_eval(stack->ply);
             if (tt_entry.entry_type == TT_EXACT)
                 return tt_eval;
@@ -372,7 +395,8 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
     if (alpha >= beta) return alpha;
 
     // Null Move pruning
-    if (!flag_in_check
+    if (!is_pv
+     && !flag_in_check
      && (depth > 2)
      && !(stack-1)->current_move.is_nullmove()
      && (board.non_pawn_mat(board.stm()) > 0)) {
@@ -383,7 +407,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
             stack->reduction = std::clamp(r/1024, 0, depth);
             do_move(board, stack, Move::null());
             update_stack(board, stack+1);
-            Score null_score = -search(board, stack+1, -beta, -(beta - 1), depth - stack->reduction);
+            Score null_score = -search<NonPV>(board, stack+1, -beta, -(beta - 1), depth - stack->reduction);
             undo_move(board, stack, Move::null());
             stack->reduction = 0;
             if ((null_score >= beta) && (null_score < MIN_WINNING_SCORE)) {
@@ -394,7 +418,8 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
 
     // Futility Pruning
     bool futility_prune = false;
-    if (!flag_in_check
+    if (!is_pv
+     && !flag_in_check
      && (depth <= 3)
      && (abs(alpha) < MIN_WINNING_SCORE)
      && (eval(board) + 200*depth <= alpha))
@@ -408,6 +433,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
     int moves_tried = 0;
     for (size_t i = 0; i < mg.movecount; i++) {
         Move& m = mg.next_move(i);
+        Score val = -INF_SCORE;
         if (!do_move(board, stack, m)) {
             undo_move(board, stack, m);
             continue;
@@ -422,28 +448,35 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
             undo_move(board, stack, m);
             continue;
         }
+        moves_tried++;
+        if (is_pv)
+            (stack+1)->pv.clear();
 
         stack->reduction = 0;
+        Depth new_depth = depth - 1;
         if ((depth >= 2)
-         && (moves_tried > 3)
+         && (moves_tried > 4)
          && (m.score < KILLER_ORDERING_VAL-1)
          && !in_check(board, board.stm(), stack+1)
          && !flag_in_check) {
-            int r = reductions[depth-1] + reductions[moves_tried-1];
+            int r = reductions[depth-1] + reductions[moves_tried];
             if (m.is_capture())
                 r -= mat_val(m.piece_captured)*8;
             else
                 r -= m.score/4;
-            stack->reduction = std::clamp(r/1024, 0, depth);
+            if (is_pv)
+                r -= 1536;
+            stack->reduction = std::clamp(r/1024, 0, new_depth);
         }
 
-        moves_tried++;
-        Depth new_depth = depth - 1 - stack->reduction;
-        Score val = -search(board, stack+1, -beta, -alpha, new_depth);
-
-        if ((val > alpha) && (stack->reduction != 0)) {
-            new_depth = depth-1;
-            val = -search(board, stack+1, -beta, -alpha, new_depth);
+        if (is_pv && moves_tried <= 1)
+            val = -search<node_type>(board, stack+1, -beta, -alpha, new_depth);
+        else {
+            val = -search<NonPV>(board, stack+1, -alpha-1, -alpha, new_depth - stack->reduction);
+            if (val > alpha && stack->reduction)
+                val = -search<node_type>(board, stack+1, -alpha-1, -alpha, new_depth);
+            if (is_pv && val > alpha)
+                val = -search<node_type>(board, stack+1, -beta, -alpha, new_depth);
         }
 
         undo_move(board, stack, m);
@@ -456,6 +489,9 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
             if (val > alpha) {
                 alpha = val;
                 best_move_id = m.id;
+                if (is_pv)
+                    stack->pv.update(m, &(stack+1)->pv);
+
                 if (alpha >= beta) {
                     tt_flag = TT_LOWERBOUND;
                     set_killers(m, stack);
@@ -482,6 +518,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
 }
 
 
+template <Node_Type node_type>
 Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score beta) {
     assert(stack->ply <= MAX_PLY);
     nodes_traversed++;
@@ -489,6 +526,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     if (search_cancelled)
         return 0;
 
+    constexpr bool is_pv = node_type == PV;
     // The only draws that can happen in quiescence are insufficient material (or stalemate, but we check that too)
     if (!(board.bbs.has_mating_material(WHITE) || board.bbs.has_mating_material(BLACK)))
         return 0;
@@ -497,7 +535,7 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     U8 tt_move_id = 255;
     if (tt_entry.hash == board.bbs.hash_key) {
         tt_move_id = tt_entry.best_move_id;
-        if (tt_entry.depth >= 0) {
+        if (!is_pv && (tt_entry.depth >= 0)) {
             Score tt_eval = tt_entry.root_relative_eval(stack->ply);
             if (tt_entry.entry_type == TT_EXACT)
                 return tt_eval;
@@ -542,14 +580,19 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
             continue;
         }
         update_stack(board, stack+1);
-        // if (best_val > -INF_SCORE && !m.is_capture())   {std::cerr << "NON CAP\n"; board.print();}
-        Score val = -q_search(board, stack+1, -beta, -alpha);
+        if (is_pv)
+            (stack+1)->pv.clear();
+
+        Score val = -q_search<node_type>(board, stack+1, -beta, -alpha);
         undo_move(board, stack, m);
         
         if (search_cancelled)
             break;
         if (val > best_val) {
             best_val = val;
+            if (is_pv)
+                stack->pv.update(m, &(stack+1)->pv);
+
             if (val > alpha) {
                 alpha = val;
                 best_move_id = m.id;
@@ -575,4 +618,40 @@ Score Engine::q_search(Board& board, Search_Stack* stack, Score alpha, Score bet
     }
 
     return best_val;
+}
+
+void Engine::extend_pv(Board& board, PV_Moves& pv) {
+    assert(pv.movecount == 1);
+    BB_State_Info state = board.bbs.state_info();
+    Move_Generator mg(board);
+    size_t i = 0;
+    for (; i < mg.movecount; i++)
+        if ((mg[i] == pv.moves[0]) && (mg[i].id == pv.moves[0].id)) {
+            board.move(mg[i]);
+            break;
+        }
+    
+    if (i == mg.movecount)
+        return;
+
+    if (board.is_draw()) {
+        board.undo(mg[i], state);
+        return;
+    }
+
+    TT_Entry& tt_entry = tt.at(board.bbs.hash_key);
+    if (tt_entry.hash == board.bbs.hash_key) {
+        Move_Generator mg2(board);
+        for (size_t j = 0; j < mg2.movecount; j++)
+            if (mg2[j].id == tt_entry.best_move_id) {
+                BB_State_Info state2 = board.bbs.state_info();
+                board.move(mg2[j]);
+                bool in_check = Move_Generator::is_attacked(board, board.stm(), board.bbs.king_sq(!board.stm()));
+                board.undo(mg2[j], state2);
+                if (!in_check)
+                    pv.push_back(mg2[j]);
+                break;
+            }
+    }
+    board.undo(mg[i], state);
 }

@@ -57,5 +57,6 @@ void Board::print() const {
               << (bbs.castling_rights & CASTLE_WQ ? "Q":"")
               << (bbs.castling_rights & CASTLE_BK ? "k":"")
               << (bbs.castling_rights & CASTLE_BQ ? "q":"") << "\t";
-    std::cout << (bbs.ep_square == NULL_SQUARE ? "-" : square_str(bbs.ep_square)) << "\n";
+    std::cout << (bbs.ep_square == NULL_SQUARE ? "-" : square_str(bbs.ep_square)) << "   ";
+    std::cout << static_cast<int>(bbs.fifty_move_rule) << "\n";
 }
