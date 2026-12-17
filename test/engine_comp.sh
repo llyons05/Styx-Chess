@@ -15,4 +15,4 @@ cd "$(dirname "$0")/.."
     -each tc=$3 timemargin=50 \
     -rounds $4 -openings file=./resources/8moves_v3.pgn format=pgn order=random \
     -sprt elo0=0 elo1=$5 alpha=0.05 beta=0.05 \
-    -concurrency 8
+    -concurrency 8 -strict
