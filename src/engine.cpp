@@ -296,7 +296,7 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
     nodes_traversed++;
     set_search_cancelled();
     int chosen_move_idx = 0;
-    eEntry_Type tt_flag = TT_LOWERBOUND;
+    eEntry_Type tt_flag = TT_UPPERBOUND;
     Score best_val = -INF_SCORE;
     int moves_tried = 0;
     for (size_t i = 0; i < root_mg.movecount; i++) {
@@ -336,7 +336,7 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
                 alpha = val;
                 stack->pv.update(m, &(stack+1)->pv);
                 if (alpha >= beta) {
-                    tt_flag = TT_UPPERBOUND;
+                    tt_flag = TT_LOWERBOUND;
                     break;
                 }
                 tt_flag = TT_EXACT;
