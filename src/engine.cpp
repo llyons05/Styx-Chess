@@ -312,13 +312,8 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
         update_stack(board, stack+1);
         (stack+1)->pv.clear();
 
-        if (moves_tried <= 1) {
+        if (moves_tried <= 1)
             val = -search<PV>(board, stack+1, -beta, -alpha, depth-1);
-            if (val <= alpha) {
-                undo_move(board, stack, m);
-                return val;
-            }
-        }
         else if (-search<NonPV>(board, stack+1, -alpha - 1, -alpha, depth-1) > alpha)
             val = -search<PV>(board, stack+1, -beta, -alpha, depth-1);
         
