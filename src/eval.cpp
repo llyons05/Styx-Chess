@@ -240,7 +240,7 @@ template <eColor C>
 Score Eval_Data::king_shield() {
     constexpr Score shield_1 = 16;
     constexpr Score shield_2 = 12;
-    constexpr Score open_file = 12;
+    constexpr Score open_file[8] = {14, 14, 12, 0, 0, 12, 14, 14};
 
     constexpr BB64 row_1 = ROWS[relative_row<C>(1)];
     constexpr BB64 row_2 = ROWS[relative_row<C>(2)];
@@ -257,14 +257,14 @@ Score Eval_Data::king_shield() {
             result += (pawns & row_2 & kside).bitcount() * shield_2;
             for (int col = FILE_H; col >= FILE_F; col--)
                 if ((pawns & COLS[col] & (row_1 | row_2)).empty())
-                    result -= open_file;
+                    result -= open_file[col];
         }
         else if (king_file < FILE_D) {
             result += (pawns & row_1 & qside).bitcount() * shield_1;
             result += (pawns & row_2 & qside).bitcount() * shield_2;
             for (int col = FILE_A; col <= FILE_C; col++)
                 if ((pawns & COLS[col] & (row_1 | row_2)).empty())
-                    result -= open_file;
+                    result -= open_file[col];
         }
     }
     return result * board.non_pawn_mat(!C) / (starting_material - 8*mat_val(PAWN));
