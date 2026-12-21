@@ -24,7 +24,7 @@ using Capture_History = Stats<int16_t, CAPTURE_HIST_ORDERING_VAL, NUM_COLORS, NU
 using Continuation_History = MultiArray<Piece_To_Table, NUM_COLORS, NUM_PIECE_TYPES, 64>;
 
 enum Node_Type {
-    NonPV,
+    NON_PV,
     PV
 };
 
