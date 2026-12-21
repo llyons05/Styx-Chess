@@ -509,7 +509,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
         tt.store(board.bbs.hash_key, best_val, depth, stack->ply, best_move_id, tt_flag);
     }
 
-    return alpha;
+    return best_val;
 }
 
 
