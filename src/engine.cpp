@@ -314,7 +314,7 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
 
         if (moves_tried <= 1)
             val = -search<PV>(board, stack+1, -beta, -alpha, depth-1);
-        else if (-search<NonPV>(board, stack+1, -alpha - 1, -alpha, depth-1) > alpha)
+        else if (-search<NON_PV>(board, stack+1, -alpha - 1, -alpha, depth-1) > alpha)
             val = -search<PV>(board, stack+1, -beta, -alpha, depth-1);
         
         undo_move(board, stack, m);
@@ -402,7 +402,7 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
             stack->reduction = std::clamp(r/1024, 0, depth);
             do_move(board, stack, Move::null());
             update_stack(board, stack+1);
-            Score null_score = -search<NonPV>(board, stack+1, -beta, -(beta - 1), depth - stack->reduction);
+            Score null_score = -search<NON_PV>(board, stack+1, -beta, -(beta - 1), depth - stack->reduction);
             undo_move(board, stack, Move::null());
             stack->reduction = 0;
             if ((null_score >= beta) && (null_score < MIN_WINNING_SCORE)) {
@@ -465,13 +465,13 @@ Score Engine::search(Board& board, Search_Stack* stack, Score alpha, Score beta,
         }
 
         if (is_pv && moves_tried <= 1)
-            val = -search<node_type>(board, stack+1, -beta, -alpha, new_depth);
+            val = -search<PV>(board, stack+1, -beta, -alpha, new_depth);
         else {
-            val = -search<NonPV>(board, stack+1, -alpha-1, -alpha, new_depth - stack->reduction);
+            val = -search<NON_PV>(board, stack+1, -alpha-1, -alpha, new_depth - stack->reduction);
             if (val > alpha && stack->reduction)
-                val = -search<node_type>(board, stack+1, -alpha-1, -alpha, new_depth);
+                val = -search<NON_PV>(board, stack+1, -alpha-1, -alpha, new_depth);
             if (is_pv && val > alpha)
-                val = -search<node_type>(board, stack+1, -beta, -alpha, new_depth);
+                val = -search<PV>(board, stack+1, -beta, -alpha, new_depth);
         }
 
         undo_move(board, stack, m);
