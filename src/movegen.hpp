@@ -106,6 +106,21 @@ public:
         return movelist[start];
     }
 
+    Move& next_move(int start, Score (&root_movescores)[MAX_MOVES]) {
+        int move_index = start;
+        int best_score = movelist[move_index].score + root_movescores[movelist[move_index].id];
+
+        for (size_t i = move_index+1; i < movecount; i++) {
+            if (movelist[i].score + root_movescores[movelist[i].id] > best_score) {
+                best_score = movelist[i].score + root_movescores[movelist[i].id];
+                move_index = i;
+            }
+        }
+
+        std::swap(movelist[start], movelist[move_index]);
+        return movelist[start];
+    }
+
     constexpr Move& operator[](U8 index) {
         assert(index < movecount);
         return movelist[index];

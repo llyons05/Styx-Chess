@@ -91,6 +91,7 @@ public:
 private:
     Transposition_Table tt;
     Move killer_moves[MAX_PLY+1][2];
+    Score root_movescores[MAX_MOVES];
     std::unique_ptr<Histories> hist_ptr;
     History_Table& history_table;
     Continuation_History& cont_history;
@@ -108,8 +109,8 @@ private:
     void update_quiet_history(const Board& board, Search_Stack* stack, const Move& move, int bonus);
 
     Score search_iterate(Board& board);
-    Score search_widen(Board& board, Move_Generator& root_mg, Search_Stack* stack, Depth depth, Score prev_score);
-    Score search_root(Board& board, Move_Generator& root_mg, Search_Stack* stack, Score alpha, Score beta, Depth depth);
+    Score search_widen(Board& board, Search_Stack* stack, Depth depth, Score prev_score);
+    Score search_root(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth);
     template <Node_Type node_type>
     Score search(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth);
     template <Node_Type node_type>
