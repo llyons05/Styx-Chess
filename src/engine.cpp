@@ -63,6 +63,8 @@ void Engine::prepare_for_search(const Board& board, const Time_Info& tc_info) {
                         cont_history[c][p1][s1][p2][s2] /= 2;
                 }
     }
+    for (int i = 0; i < MAX_MOVES; i++)
+        root_movescores[i] = 0;
 }
 
 TimePoint Engine::get_searchtime(const Board& board, const Time_Info& tc_info) {
@@ -234,15 +236,13 @@ Score Engine::search_iterate(Board& board) {
     Search_Stack stack_base[MAX_PLY + 2] {};
     init_stack(board, stack_base);
     Search_Stack* root_stack = stack_base+1;
-    Move_Generator root_mg(board);
-    set_movescores(board, root_mg, root_stack, 255);
 
     Depth current_depth = 1;
-    Score final_val = search_root(board, root_mg, root_stack, -INF_SCORE, INF_SCORE, current_depth++);
+    Score final_val = search_root(board, root_stack, -INF_SCORE, INF_SCORE, current_depth++);
     UCI_Command::info(nodes_traversed, 1, start_time, final_val, tt.hashfull(), root_stack->pv);
 
     while (((abs(final_val) < MAX_SCORE - current_depth)) && !search_cancelled && (current_depth < MAX_PLY)) {
-        final_val = search_widen(board, root_mg, root_stack, current_depth, final_val);
+        final_val = search_widen(board, root_stack, current_depth, final_val);
         UCI_Command::info(nodes_traversed, current_depth, start_time, final_val, tt.hashfull(), root_stack->pv);
         current_depth++;
     }
@@ -250,7 +250,7 @@ Score Engine::search_iterate(Board& board) {
     return final_val;
 }
 
-Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* stack, Depth depth, Score prev_score) {
+Score Engine::search_widen(Board& board, Search_Stack* stack, Depth depth, Score prev_score) {
     assert(depth > 0);
     Score window_size = (depth < 5) ? 50 : 12 + 500/(depth*depth) + abs(prev_score) / 32;
     Score alpha = std::max(prev_score - window_size, -INF_SCORE);
@@ -259,7 +259,7 @@ Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* 
     Score score = prev_score;
     U8 fails = 0;
     while (true) {
-        score = search_root(board, root_mg, stack, alpha, beta, depth);
+        score = search_root(board, stack, alpha, beta, depth);
         if (search_cancelled) {
             if (stack->pv.movecount == 1) {
                 if ((prev_pv.movecount > 0) && (prev_pv.moves[0].id == stack->pv.moves[0].id) && ((score >= MIN_WINNING_SCORE) == (prev_score >= MIN_WINNING_SCORE)))
@@ -292,15 +292,17 @@ Score Engine::search_widen(Board& board, Move_Generator& root_mg, Search_Stack* 
     return score;
 }
 
-Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* stack, Score alpha, Score beta, Depth depth) {
+Score Engine::search_root(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth) {
     nodes_traversed++;
     set_search_cancelled();
-    int chosen_move_idx = 0;
+
+    Move_Generator mg(board);
+    set_movescores(board, mg, stack, 255);
     eEntry_Type tt_flag = TT_UPPERBOUND;
     Score best_val = -INF_SCORE;
     int moves_tried = 0;
-    for (size_t i = 0; i < root_mg.movecount; i++) {
-        Move& m = root_mg.next_move(i);
+    for (size_t i = 0; i < mg.movecount; i++) {
+        Move& m = mg.next_move(i, root_movescores);
         Score val = -INF_SCORE;
         // std::cerr << "Playing move " << m << " at depth " << depth << " score=" << m.score << "\n";
         if (!do_move(board, stack, m)) {
@@ -326,12 +328,13 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
         if (val > best_val) {
             best_val = val;
             if (val > alpha) {
-                chosen_move_idx = i;
                 best_move = m;
                 alpha = val;
                 stack->pv.update(m, &(stack+1)->pv);
                 if (alpha >= beta) {
                     tt_flag = TT_LOWERBOUND;
+                    set_killers(m, stack);
+                    update_history(board, stack, m, mg, i, depth);
                     break;
                 }
                 tt_flag = TT_EXACT;
@@ -341,8 +344,8 @@ Score Engine::search_root(Board& board, Move_Generator& root_mg, Search_Stack* s
     if (!search_cancelled) {
         assert(best_val > -INF_SCORE);
         tt.store(board.bbs.hash_key, best_val, depth, stack->ply, best_move.id, tt_flag);
+        root_movescores[best_move.id] = depth*ROOT_ORDERING_VAL;
     }
-    root_mg[chosen_move_idx].score = depth*ROOT_ORDERING_VAL;
     // std::cout << "Best move chosen at depth " << depth << " " << best_move << "\n";
     return best_val;
 }
