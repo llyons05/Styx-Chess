@@ -25,7 +25,8 @@ using Continuation_History = MultiArray<Piece_To_Table, NUM_COLORS, NUM_PIECE_TY
 
 enum Node_Type {
     NON_PV,
-    PV
+    PV,
+    ROOT
 };
 
 struct PV_Moves {
@@ -110,7 +111,6 @@ private:
 
     Score search_iterate(Board& board);
     Score search_widen(Board& board, Search_Stack* stack, Depth depth, Score prev_score);
-    Score search_root(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth);
     template <Node_Type node_type>
     Score search(Board& board, Search_Stack* stack, Score alpha, Score beta, Depth depth);
     template <Node_Type node_type>
