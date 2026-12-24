@@ -48,7 +48,7 @@ void UCI_Command::send_command(const std::string& command) {
 void UCI_Command::id(const std::string& name, const std::string& author) {
     send_command("id name " + name);
     send_command("id author " + author);
-    option("Hash", "type spin default 128 min 1 max 256");
+    option("Hash", "type spin default 128 min 1 max 1024");
 }
 
 void UCI_Command::uciok() {
@@ -117,7 +117,7 @@ void UCI_Command::setoption() {
     if (name.empty()) return;
 
     if ((name == "Hash") && !engine_running) {
-        uci_options.hash_size = U64(std::stoull(value)* 1000000);
+        uci_options.hash_size = U64(std::stoull(value)* 1048576);
         engine.clear_hash(uci_options.hash_size);
     }
 }
